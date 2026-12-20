@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const calc=await readFile('src/lib/calc.js','utf8');
+const selectors=(await readFile('src/lib/salesNavigation.js','utf8')).replace(/^import .*;\n/m,'');
+const {salesDocuments,documentStatus,documentParty,documentTotals}=await import('data:text/javascript;base64,'+Buffer.from(calc+'\n'+selectors).toString('base64'));
+const base={type:'invoice',brandId:'jfe',jobId:'j1',date:'2026-12-20',items:[{qty:1,unitPrice:100,taxCode:'GST'}],payments:[],status:'sent'};
+const doc=(id,extra={})=>({...base,id,number:'INV-'+id,...extra});
+const state={activeBrandId:'jfe',settings:{gstRate:.05,pstRate:.07},jobs:[{id:'j1',name:'Roof job',customerId:'c1'}],customers:[{id:'c1',name:'Original Client'}],documents:[
+doc('1',{billTo:{name:'Different Billing Name',email:'billing@example.invalid'}}),doc('2',{status:'draft'}),doc('3',{payments:[{amount:105}],status:'paid'}),doc('4',{archived:true}),doc('5',{brandId:'sauna'}),doc('6',{status:'void'}),doc('7',{type:'estimate',status:'accepted'}),doc('8',{type:'estimate',status:'converted'}),doc('9',{type:'estimate',status:'sent'})]};
+const before=JSON.stringify(state);
+const ids=(type,filter,query)=>salesDocuments(state,type,filter,query).map(d=>d.id);
+assert.deepEqual(ids('invoice','all'),['6','3','2','1']);
+assert.deepEqual(ids('invoice','draft'),['2']);
+assert.deepEqual(ids('invoice','outstanding'),['1']);
+assert.deepEqual(ids('invoice','paid'),['3']);
+assert.deepEqual(ids('invoice','archived'),['4']);
+assert.deepEqual(ids('invoice','all','  DIFFERENT BILLING '),['1']);
+assert.deepEqual(ids('invoice','all','billing@example.invalid'),['1']);
+assert.deepEqual(ids('estimate','outstanding'),['9']);
+assert.deepEqual(ids('estimate','paid'),['8','7']);
+assert.equal(documentParty(state,state.documents[0]).name,'Different Billing Name');
+assert.equal(documentStatus(doc('x',{status:'draft',items:[]}),{balance:0}),'Draft');
+assert.equal(documentStatus(doc('x',{archived:true}),{balance:100}),'Archived');
+assert.equal(documentTotals(state.documents[0],state.settings).total,105);
+assert.equal(JSON.stringify(state),before,'Navigation cannot mutate business records');
+console.log('PASS: brand separation, search, draft/outstanding/paid/archive filters, estimate conversion status and no data mutation.');
