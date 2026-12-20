@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {SafeAreaView,KeyboardAvoidingView,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,Alert,StyleSheet,StatusBar} from "react-native";
+import {SafeAreaView,KeyboardAvoidingView,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,Alert,StyleSheet,StatusBar,Linking} from "react-native";
 import {DraftSync} from "./src/components/DraftSync";
+import {FileSupplierInbox} from "./src/components/SupplierInbox";
+import {EXPENSE_CATEGORIES,suggestCategory,emailSourceUrl} from "./src/lib/supplierExpenses";
 import {BackupPanel} from "./src/components/BackupPanel";
 import {cloud,backupState,restoreState} from "./src/lib/cloud";
 import {Contact} from "expo-contacts";
@@ -48,7 +50,7 @@ export default function App(){
       {tab==="Clients"&&<Clients state={state} setModal={setModal}/>}
       {tab==="Jobs"&&<Jobs state={state} setModal={setModal}/>}
       {(tab==="Invoices"||tab==="Estimates")&&<Sales state={state} setState={setState} setModal={setModal} type={tab==="Invoices"?"invoice":"estimate"}/>}
-      {tab==="Expenses"&&<Expenses state={state} setModal={setModal}/>}
+      {tab==="Expenses"&&<Expenses state={state} setState={setState} setModal={setModal}/>}
       {tab==="Mileage"&&<Mileage state={state} setState={setState} setModal={setModal}/>}
       {tab==="Tax"&&<Reports state={state}/>}
       {tab==="Backup"&&<BackupPanel state={state} setState={setState} cloudBusy={cloudIsBusy}/>}
@@ -139,12 +141,13 @@ function DocumentCard({d,state,setState,setModal}){
 }
 const labelType=t=>({invoice:"Invoice",estimate:"Estimate",change_order:"Change Order"}[t]||t);
 
-function Expenses({state,setModal}){
+function Expenses({state,setState,setModal}){
  const activeJobs=new Set(state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=>j.id));const expenses=state.expenses.filter(e=>e.brandId===state.activeBrandId||activeJobs.has(e.jobId));
  const totals={net:0,gst:0,pst:0}; expenses.forEach(e=>{totals.net+=Number(e.netAmount||e.amount||0);totals.gst+=Number(e.gst||0);totals.pst+=Number(e.pst||0)});
  return <><View style={styles.titleRow}><View><H1>Expenses</H1><Small>Attach every cost to a job when possible so profit stays real.</Small></View><Button title="+ Expense" small onPress={()=>setModal({kind:"expense"})}/></View>
  <Card><Row label="Net business expense" value={money(totals.net)}/><Row label="GST paid / potential ITC" value={money(totals.gst)}/><Row label="PST paid" value={money(totals.pst)}/></Card>
- {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount||e.amount||0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small></Card>)}</>;
+ <FileSupplierInbox state={state} setState={setState}/><H2>Recorded expenses</H2>
+ {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount||e.amount||0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small>{!!e.supplierInvoiceNumber&&<Small>Supplier reference: {e.supplierInvoiceNumber}</Small>}{emailSourceUrl(e.supplierSource)&&<View style={{marginTop:10}}><Button title="Open source email" kind="soft" small onPress={()=>Linking.openURL(emailSourceUrl(e.supplierSource)).catch(()=>Alert.alert("Could not open Gmail"))}/></View>}</Card>)}</>;
 }
 
 function Mileage({state,setState,setModal}){
@@ -283,11 +286,11 @@ function DocForm({state,setState,type,close,existing}){
 }
 
 function ExpenseForm({state,setState,close}){
- const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(state.jobs[0]?.id||""),[cat,setCat]=useState("Materials"),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null);
+ const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(""),[cat,setCat]=useState(""),[catChosen,setCatChosen]=useState(false),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null);
  const pick=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setReceipt(await keepPhoto(r.assets[0].uri))};
- const save=()=>{if(!Number(net))return Alert.alert("Enter the expense amount");setState({...state,expenses:[...state.expenses,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,vendor:vendor||"Expense",jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]});close()};
- return <><Field label="Vendor / description" value={vendor} onChangeText={setVendor}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
- <Text style={s.label}>Category</Text><View style={styles.wrap}>{["Materials","Subcontractors","Fuel & auto","Tools & supplies","Travel","Insurance","Office & software","Other"].map(x=><Chip key={x} text={x} active={cat===x} onPress={()=>setCat(x)}/>)}</View>
+ const save=()=>{if(!Number(net))return Alert.alert("Enter the expense amount");if(!cat)return Alert.alert("Choose an expense category");setState({...state,expenses:[...state.expenses,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,vendor:vendor||"Expense",jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]});close()};
+ return <><Field label="Vendor / description" value={vendor} onChangeText={v=>{setVendor(v);if(!catChosen)setCat(suggestCategory(v))}}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
+ <Text style={s.label}>Category — confirm suggested category</Text><View style={styles.wrap}>{EXPENSE_CATEGORIES.map(x=><Chip key={x} text={x} active={cat===x} onPress={()=>{setCat(x);setCatChosen(true)}}/>)}</View>
  <Field label="Net amount before tax" value={net} onChangeText={setNet} keyboardType="decimal-pad"/><View style={styles.two}><View style={{flex:1}}><Field label="GST paid" value={gst} onChangeText={setGst} keyboardType="decimal-pad"/></View><View style={{flex:1}}><Field label="PST paid" value={pst} onChangeText={setPst} keyboardType="decimal-pad"/></View></View>
  <Button title={receipt?"Receipt attached":"Attach receipt photo"} kind="soft" onPress={pick}/><View style={{height:10}}/><Button title="Save expense" onPress={save}/></>;
 }

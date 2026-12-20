@@ -41,7 +41,9 @@ jobs:
         run: node scripts/apply-mobile-form-upgrades.cjs
 
       - name: Run data tests
-        run: node tests/data.test.mjs
+        run: |
+          node tests/data.test.mjs
+          node tests/supplier-expenses.test.mjs
 
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
