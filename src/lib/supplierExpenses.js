@@ -39,7 +39,7 @@ export function reviewFields(row){
   vendor:str(p.vendor), invoiceNumber:str(p.invoiceNumber,100), date:str(p.date,10),
   netAmount:optionalMoney(p.netAmount),gst:optionalMoney(p.gst),pst:optionalMoney(p.pst),total:optionalMoney(p.total),
   category:EXPENSE_CATEGORIES.includes(p.category)?p.category:suggestCategory(p.vendor),
-  documentKind:p.documentKind,source:{messageId:source.messageId,mailbox:source.mailbox,filename:str(source.filename,250)},brandId:null,jobId:''
+  documentKind:p.documentKind,source:{messageId:source.messageId,mailbox:source.mailbox,filename:str(source.filename,250),attachmentKey:str(source.attachmentKey,128)},brandId:null,jobId:''
  };
 }
 export function buildSupplierExpense(state,row,userId,fields){
@@ -56,6 +56,7 @@ export function buildSupplierExpense(state,row,userId,fields){
  const net=cents(fields.netAmount,'net amount'),gst=cents(fields.gst,'GST'),pst=cents(fields.pst,'PST'),total=cents(fields.total,'document total');
  if(total<=0||net+gst+pst!==total)throw Error('Net amount + GST + PST must equal the document total.');
  if(fields.confirmed!==true)throw Error('Confirm the cost and tax amounts against the original document.');
+ if(state.expenses.some(e=>sameSupplierSource(e.supplierSource,original.source)))throw Error('This source document is already recorded.');
  if(reference && state.expenses.some(e=>norm(e.vendor)===norm(vendor)&&norm(e.supplierInvoiceNumber||e.invoiceNumber)===norm(reference)))throw Error('This supplier invoice number is already recorded.');
  if(state.expenses.some(e=>norm(e.vendor)===norm(vendor)&&e.date===date&&Math.round((Number(e.netAmount??e.amount??0)+Number(e.gst||0)+Number(e.pst||0))*100)===total) && fields.allowSimilar!==true)throw Error('Possible duplicate: same supplier, date and total. Check your expenses first.');
  return {id:'supplier-'+key,date,brandId:fields.brandId,vendor,jobId:fields.jobId||'',category:fields.category,netAmount:net/100,gst:gst/100,pst:pst/100,businessUse:true,receiptUri:null,supplierDraftKey:key,supplierInvoiceNumber:reference,supplierDocumentKind:original.documentKind,supplierSource:original.source};
@@ -68,4 +69,52 @@ export function dismissSupplierDraft(state,row,userId){
  assertInboxOwner(state,userId);
  if(!pendingSupplierDrafts([row],state,userId).length)return state;
  return {...state,expenseInboxUserId:userId,expenseInboxDecisions:{...(state.expenseInboxDecisions||{}),[draftKey(userId,row.id)]:'dismissed'}};
+}
+
+const FILE_OWNER='local-file-import';
+function sameSupplierSource(a,b){
+ if(!a||!b||typeof a.mailbox!=='string'||typeof b.mailbox!=='string'||a.mailbox.toLowerCase()!==b.mailbox.toLowerCase()||a.messageId!==b.messageId)return false;
+ return a.attachmentKey&&b.attachmentKey?a.attachmentKey===b.attachmentKey:a.filename===b.filename;
+}
+const offlineView=state=>({...state,expenseInboxUserId:null,assistantSyncUserId:null,cloudBackupUserId:null});
+export function parseSupplierImport(text){
+ if(typeof text!=='string'||text.length>2000000)throw Error('Choose a supplier inbox JSON file under 2 MB.');
+ let envelope;try{envelope=JSON.parse(text)}catch{throw Error('Not valid JSON. Choose a Forsyth supplier inbox file.')}
+ if(envelope?.format!=='forsyth-supplier-inbox-v1'||!Array.isArray(envelope.documents)||envelope.documents.length>500)throw Error('Not a Forsyth supplier inbox file.');
+ const seen=new Set();
+ return envelope.documents.map(doc=>{
+  if(!/^[a-f0-9]{64}$/.test(doc?.id||'')||seen.has(doc.id))throw Error('Invalid or repeated supplier document identifier.');
+  seen.add(doc.id);
+  const row={id:doc.id,user_id:FILE_OWNER,payload:doc.payload};
+  const f=reviewFields(row);
+  if(f.source.attachmentKey!==doc.id)throw Error('Supplier document identifier does not match its source.');
+  // Store only validated fields, not any extra content included in an imported file.
+  return {...row,payload:{documentKind:f.documentKind,vendor:f.vendor,invoiceNumber:f.invoiceNumber,date:f.date,netAmount:f.netAmount,gst:f.gst,pst:f.pst,total:f.total,category:f.category,source:f.source}};
+ });
+}
+export function mergeSupplierImports(state,rows){
+ if(!Array.isArray(rows))throw Error('Invalid supplier inbox rows.');
+ const current=state.supplierFileDrafts||[],ids=new Set(current.map(r=>r.id));
+ const add=[];
+ for(const row of rows){
+  if(row.user_id!==FILE_OWNER||!/^([a-f0-9]{64})$/.test(row.id))throw Error('Invalid local supplier document.');
+  reviewFields(row);
+  if(ids.has(row.id)||state.expenses.some(e=>sameSupplierSource(e.supplierSource,row.payload.source)))continue;
+  ids.add(row.id);add.push(row);
+ }
+ return add.length?{...state,supplierFileDrafts:[...current,...add]}:state;
+}
+export function pendingFileSupplierDrafts(state){
+ return pendingSupplierDrafts(state.supplierFileDrafts||[],offlineView(state),FILE_OWNER);
+}
+export function buildFileSupplierExpense(state,row,fields){
+ return buildSupplierExpense(offlineView(state),row,FILE_OWNER,fields);
+}
+export function recordFileSupplierExpense(state,row,fields){
+ const expense=buildFileSupplierExpense(state,row,fields);
+ return {...state,expenses:[...state.expenses,expense],expenseInboxDecisions:{...(state.expenseInboxDecisions||{}),[expense.supplierDraftKey]:'recorded'}};
+}
+export function dismissFileSupplierDraft(state,row){
+ if(!pendingFileSupplierDrafts(state).some(r=>r.id===row.id))return state;
+ return {...state,expenseInboxDecisions:{...(state.expenseInboxDecisions||{}),[draftKey(FILE_OWNER,row.id)]:'dismissed'}};
 }

@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {SafeAreaView,KeyboardAvoidingView,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,Alert,StyleSheet,StatusBar,Linking} from "react-native";
 import {DraftSync} from "./src/components/DraftSync";
-import {SupplierInbox} from "./src/components/SupplierInbox";
+import {FileSupplierInbox,SupplierInbox} from "./src/components/SupplierInbox";
 import {EXPENSE_CATEGORIES,suggestCategory,emailSourceUrl} from "./src/lib/supplierExpenses";
 import {BackupPanel} from "./src/components/BackupPanel";
 import {cloud,backupState,restoreState} from "./src/lib/cloud";
@@ -146,7 +146,7 @@ function Expenses({state,setState,setModal}){
  const totals={net:0,gst:0,pst:0}; expenses.forEach(e=>{totals.net+=Number(e.netAmount||e.amount||0);totals.gst+=Number(e.gst||0);totals.pst+=Number(e.pst||0)});
  return <><View style={styles.titleRow}><View><H1>Expenses</H1><Small>Attach every cost to a job when possible so profit stays real.</Small></View><Button title="+ Expense" small onPress={()=>setModal({kind:"expense"})}/></View>
  <Card><Row label="Net business expense" value={money(totals.net)}/><Row label="GST paid / potential ITC" value={money(totals.gst)}/><Row label="PST paid" value={money(totals.pst)}/></Card>
- <SupplierInbox state={state} setState={setState}/><H2>Recorded expenses</H2>
+ <FileSupplierInbox state={state} setState={setState}/><SupplierInbox state={state} setState={setState}/><H2>Recorded expenses</H2>
  {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount||e.amount||0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small>{!!e.supplierInvoiceNumber&&<Small>Supplier reference: {e.supplierInvoiceNumber}</Small>}{emailSourceUrl(e.supplierSource)&&<View style={{marginTop:10}}><Button title="Open source email" kind="soft" small onPress={()=>Linking.openURL(emailSourceUrl(e.supplierSource)).catch(()=>Alert.alert("Could not open Gmail"))}/></View>}</Card>)}</>;
 }
 

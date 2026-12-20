@@ -1,19 +1,21 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Alert,AppState,Linking,Text,View} from 'react-native';
+import {Alert,AppState,Linking,Text,View,Platform} from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import {File} from 'expo-file-system';
 import {Card,H2,Small,Button,Field,Chip,Row,s,C} from './ui';
 import {cloud,authenticatedUser} from '../lib/cloud';
-import {EXPENSE_CATEGORIES,pendingSupplierDrafts,reviewFields,emailSourceUrl,recordSupplierExpense,dismissSupplierDraft,buildSupplierExpense} from '../lib/supplierExpenses';
+import {EXPENSE_CATEGORIES,pendingSupplierDrafts,reviewFields,emailSourceUrl,recordSupplierExpense,dismissSupplierDraft,buildSupplierExpense,parseSupplierImport,mergeSupplierImports,pendingFileSupplierDrafts,buildFileSupplierExpense,recordFileSupplierExpense,dismissFileSupplierDraft} from '../lib/supplierExpenses';
 
 const wrap={flexDirection:'row',flexWrap:'wrap'};
 const fieldValue=x=>x==null?'':String(x);
 const money=x=>x==null?'Needs review':Number(x).toLocaleString('en-CA',{style:'currency',currency:'CAD'});
-function Review({row,state,userId,onSave,onDismiss,onCancel}){
+function Review({row,state,userId,onSave,onDismiss,onCancel,offline=false}){
  const original=reviewFields(row);
  const [fields,setFields]=useState({...original,brandId:state.activeBrandId,confirmed:false,allowSimilar:false});
  const [error,setError]=useState('');
  const update=(key,value)=>setFields(v=>({...v,[key]:value,confirmed:key==='confirmed'?value:false}));
  const originalLink=emailSourceUrl(original.source);
- const save=()=>{try{buildSupplierExpense(state,row,userId,fields);onSave(fields)}catch(e){setError(e.message)}};
+ const save=()=>{try{if(offline)buildFileSupplierExpense(state,row,fields);else buildSupplierExpense(state,row,userId,fields);onSave(fields)}catch(e){setError(e.message)}};
  const availableJobs=state.jobs.filter(j=>j.brandId===fields.brandId);
  return <Card>
   <Text style={{fontSize:19,fontWeight:'900',color:C.ink}}>Review supplier document</Text>
@@ -82,7 +84,7 @@ export function SupplierInbox({state,setState}){
  const dismiss=row=>Alert.alert('Remove from review?','Use this for a duplicate or a document that is not a business expense. No expense will be recorded.',[{text:'Cancel',style:'cancel'},{text:'Remove from review',onPress:()=>withOwner(userId=>{setState(current=>{try{return dismissSupplierDraft(current,row,userId)}catch{return current}});setSelected(null)})}]);
  let validSelected=false;if(selectedRow){try{reviewFields(selectedRow);validSelected=true}catch{}}
  return <>
-  <H2>Supplier inbox</H2>
+  <H2>Cloud supplier inbox (optional)</H2>
   <Card><Row label="Awaiting review" value={ownerError?'—':String(pending.length)} bold/><Small>{ownerError||status}</Small>
    <Small style={{marginTop:6}}>Supplier documents do not enter your books until you review them. Original emailed PDFs stay in Gmail.</Small>
    {!!owner&&!ownerError&&<View style={{marginTop:10}}><Button title={busy?'Checking…':'Refresh supplier inbox'} kind="soft" disabled={busy} onPress={refresh}/></View>}
@@ -90,6 +92,44 @@ export function SupplierInbox({state,setState}){
   {validSelected?<Review key={selectedRow.id} row={selectedRow} state={state} userId={owner} onSave={f=>save(selectedRow,f)} onDismiss={()=>dismiss(selectedRow)} onCancel={()=>setSelected(null)}/>:pending.map(row=>{
    let fields;try{fields=reviewFields(row)}catch{return <Card key={row.id}><Small>Incomplete supplier document. The importer needs to correct this item.</Small><Button title="Remove from review" kind="soft" onPress={()=>dismiss(row)}/></Card>}
    return <Card key={row.id}><Row label={fields.vendor} value={money(fields.total)} bold/><Small>{fields.date||'Date unknown'} · {fields.invoiceNumber||fields.documentKind} · {fields.category||'Category needed'}</Small><View style={{height:10}}/><Button title="Review document" onPress={()=>setSelected(row.id)}/></Card>;
+  })}
+ </>;
+}
+
+export function FileSupplierInbox({state,setState}){
+ const [selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
+ const pending=pendingFileSupplierDrafts(state),chosen=pending.find(r=>r.id===selected);
+ const importFiles=async()=>{
+  if(busy)return;setBusy(true);setStatus('');
+  try{
+   const result=await DocumentPicker.getDocumentAsync({type:'*/*',multiple:true,copyToCacheDirectory:true});
+   if(result.canceled)return;
+   let all=[];
+   for(const asset of result.assets){
+    if(!/\.json$/i.test(asset.name||'')||asset.size>2000000)throw Error('Select the Forsyth supplier inbox JSON files, not PDFs or backups.');
+    const raw=Platform.OS==='web'?await asset.file.text():await new File(asset.uri).text();
+    all=all.concat(parseSupplierImport(raw));
+   }
+   const next=mergeSupplierImports(state,all),count=(next.supplierFileDrafts||[]).length-(state.supplierFileDrafts||[]).length;
+   setState(current=>mergeSupplierImports(current,all));
+   setStatus(count?count+' supplier document(s) added for review.':'No new supplier documents. Previously imported files were not duplicated.');
+  }catch(e){setStatus('Import not completed: '+String(e.message||e))}
+  finally{setBusy(false)}
+ };
+ const save=(row,fields)=>{
+  try{buildFileSupplierExpense(state,row,fields)}catch(e){Alert.alert('Review not saved',e.message);return}
+  setState(current=>{try{return recordFileSupplierExpense(current,row,fields)}catch{return current}});setSelected(null);
+ };
+ const dismiss=row=>Alert.alert('Remove from review?','No new expense will be recorded.',[{text:'Cancel',style:'cancel'},{text:'Remove',onPress:()=>{setState(current=>dismissFileSupplierDraft(current,row));setSelected(null)}}]);
+ return <>
+  <H2>Supplier invoice inbox</H2>
+  <Card><Row label="Awaiting review" value={String(pending.length)} bold/>
+   <Small>Import the invoice drafts saved to the Forsyth Supplier Invoice Inbox in your business Google Drive. No cloud app sign-in required.</Small>
+   <View style={{height:10}}/><Button title={busy?'Importing…':'Import supplier invoices from Files'} disabled={busy} onPress={importFiles}/>
+   {!!status&&<Small style={{marginTop:8}}>{status}</Small>}
+  </Card>
+  {chosen?<Review key={chosen.id} offline row={chosen} state={state} onSave={f=>save(chosen,f)} onDismiss={()=>dismiss(chosen)} onCancel={()=>setSelected(null)}/>:pending.map(row=>{
+   const f=reviewFields(row);return <Card key={row.id}><Row label={f.vendor} value={money(f.total)} bold/><Small>{f.date||'Date unknown'} · {f.invoiceNumber||f.documentKind} · {f.category||'Category needed'}</Small><View style={{height:10}}/><Button title="Review document" onPress={()=>setSelected(row.id)}/></Card>
   })}
  </>;
 }
