@@ -11,6 +11,8 @@ import {money,nextDocumentNumber,documentTotals,jobSummary,yearSummary,round2} f
 import {keepPhoto} from "./src/lib/photos";
 import {shareDocument,previewDocument} from "./src/lib/pdf";
 import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate} from "./src/lib/salesNavigation";
+import {useInvoiceLinks,createInvoiceLink,revokeInvoiceLink,shareInvoiceLink} from "./src/lib/invoiceLinks";
+import {linkState,latestInvoiceLinks,openedDateTime} from "./src/lib/invoiceLinkStatus";
 import {H1,H2,Small,Card,Button,Field,Chip,Row,Pill,C,s} from "./src/components/ui";
 
 const TABS=["Invoices","Estimates","Bookkeeping","Payments","More"];
@@ -21,6 +23,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 
 export default function App(){
   const [state,setState]=useState(null),[tab,setTab]=useState("Invoices"),[modal,setModal]=useState(null),[chooseCompany,setChooseCompany]=useState(true),[cloudStatus,setCloudStatus]=useState("Automatic backup is off"),[cloudIsBusy,setCloudIsBusy]=useState(false);
+ const invoiceLinks=useInvoiceLinks(state?.activeBrandId);
  const cloudPending=useRef(null),cloudRunning=useRef(false),cloudEnabled=useRef(null);
  cloudEnabled.current=state?.cloudBackupUserId||null;
   useEffect(()=>{loadState().then(setState)},[]);
@@ -55,7 +58,7 @@ export default function App(){
         <View style={{flex:1}}><Text numberOfLines={1} style={styles.brandName}>{brand.displayName}</Text><Text style={styles.brandTag}>{brand.division} · Switch company</Text></View><Text style={styles.chevron}>⌄</Text>
       </TouchableOpacity>
     </View>
-    {(tab==="Invoices"||tab==="Estimates")?<Sales key={tab+":"+brand.id} state={state} setModal={setModal} type={tab==="Invoices"?"invoice":"estimate"}/>:<ScrollView key={tab+":"+brand.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
+    {(tab==="Invoices"||tab==="Estimates")?<Sales key={tab+":"+brand.id} state={state} setModal={setModal} invoiceLinks={invoiceLinks} type={tab==="Invoices"?"invoice":"estimate"}/>:<ScrollView key={tab+":"+brand.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
       {tab==="Bookkeeping"&&<Bookkeeping state={state} setTab={setTab}/>}
       {tab==="Payments"&&<Payments state={state} setModal={setModal}/>}
       {tab==="Home"&&<Home state={state} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} outstanding={outstanding}/>} 
@@ -68,7 +71,7 @@ export default function App(){
       {tab==="More"&&<More state={state} setState={setState} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} cloudBusy={cloudIsBusy}/>}
     </ScrollView>}
     <View style={styles.nav}>{TABS.map(x=><TouchableOpacity accessibilityRole="tab" accessibilityLabel={x} accessibilityState={{selected:activeTab(tab)===x}} key={x} style={[styles.navCell,(activeTab(tab)===x)&&styles.navActive]} onPress={()=>setTab(x)}><Text style={[styles.navIcon,(activeTab(tab)===x)&&styles.navOn]}>{NAV_ICONS[x]}</Text><Text style={[styles.navText,(activeTab(tab)===x)&&styles.navOn]}>{x}</Text></TouchableOpacity>)}</View>
-    {modal&&<ModalRouter key={modal.kind+":"+(modal.id||modal.type||"")} state={state} setState={setState} modal={modal} setModal={setModal} close={()=>setModal(null)}/>}
+    {modal&&<ModalRouter key={modal.kind+":"+(modal.id||modal.type||"")} state={state} setState={setState} invoiceLinks={invoiceLinks} modal={modal} setModal={setModal} close={()=>setModal(null)}/>}
     </>}
 
   </SafeAreaView>
@@ -109,9 +112,10 @@ function JobCard({state,job,detailed}){
 }
 const Mini=({l,v})=><View style={{flex:1}}><Small>{l}</Small><Text style={{fontWeight:"900",fontSize:15,marginTop:3}}>{v}</Text></View>;
 
-function Sales({state,setModal,type}){
+function Sales({state,setModal,type,invoiceLinks}){
  const [query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[searchOpen,setSearchOpen]=useState(false),[extraFilters,setExtraFilters]=useState(false);
  const docs=salesDocuments(state,type,filter,query),plural=type==="invoice"?"Invoices":"Estimates",groups=groupSalesByYear(docs,state.settings,filter,type);
+ const latest=useMemo(()=>latestInvoiceLinks(invoiceLinks.rows),[invoiceLinks.rows]);
  const primary=[["all","All"],["outstanding",type==="invoice"?"Outstanding":"Open"],["paid",type==="invoice"?"Paid":"Accepted"]];
  const extra=[["draft","Drafts"],["archived","Archived"]];
  return <View style={{flex:1}}>
@@ -127,9 +131,9 @@ function Sales({state,setModal,type}){
   <ScrollView style={{flex:1}} contentContainerStyle={styles.salesContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
    {groups.length?groups.map(group=><View key={group.year} style={styles.yearGroup}>
     <View style={styles.yearHeader}><View><Text style={styles.yearText}>{group.year}</Text><Small>{group.docs.length} {group.docs.length===1?"document":"documents"}</Small></View><View style={{alignItems:"flex-end"}}><Small>{group.label}</Small><Text style={styles.yearAmount}>{money(group.amount)}</Text></View></View>
-    {group.docs.map((d,index)=>{const {name}=documentParty(state,d),t=documentTotals(d,state.settings),status=rowStatus(d,t);return <TouchableOpacity accessibilityRole="button" accessibilityLabel={labelType(type)+" "+d.number+" "+name} key={d.id} onPress={()=>setModal({kind:"document",id:d.id})} style={[styles.documentRow,index===group.docs.length-1&&{borderBottomWidth:0}]}>
+    {group.docs.map((d,index)=>{const {name}=documentParty(state,d),t=documentTotals(d,state.settings),status=rowStatus(d,t),viewStatus=d.type==="invoice"?linkState(latest.get(d.id)):null;return <TouchableOpacity accessibilityRole="button" accessibilityLabel={labelType(type)+" "+d.number+" "+name} key={d.id} onPress={()=>setModal({kind:"document",id:d.id})} style={[styles.documentRow,index===group.docs.length-1&&{borderBottomWidth:0}]}>
       <View style={{flex:1,minWidth:0}}><Text style={styles.listClient} numberOfLines={1}>{name}</Text><Text style={styles.listNumber} numberOfLines={1}>{d.number}{d.date?" · "+displayDate(d.date):""}</Text></View>
-      <View style={{alignItems:"flex-end",maxWidth:"53%",flexShrink:0}}><Text style={styles.listAmount}>{money(t.total)}</Text><Text style={[styles.listStatus,status.tone==="good"&&styles.paidStatus,status.tone==="part"&&styles.partStatus,status.tone==="draft"&&styles.draftStatus]} numberOfLines={2}>{status.text}</Text></View>
+      <View style={{alignItems:"flex-end",maxWidth:"53%",flexShrink:0}}><Text style={styles.listAmount}>{money(t.total)}</Text><Text style={[styles.listStatus,status.tone==="good"&&styles.paidStatus,status.tone==="part"&&styles.partStatus,status.tone==="draft"&&styles.draftStatus]} numberOfLines={2}>{status.text}</Text>{viewStatus&&<Text style={[styles.listStatus,viewStatus.tone==="good"&&styles.paidStatus]}>{viewStatus.label}</Text>}</View>
     </TouchableOpacity>})}
    </View>):<Card><Text style={styles.cardTitle}>{query||filter!=="all"?"No matching documents":"No "+plural.toLowerCase()+" yet"}</Text><Small style={{marginTop:6}}>{query||filter!=="all"?"Try another search or filter.":"Tap New "+labelType(type).toLowerCase()+" to create one."}</Small></Card>}
   </ScrollView>
@@ -156,7 +160,7 @@ function Clients({state,setModal}){
  return <><H1>Clients & History</H1><Button title="+ Client" onPress={()=>setModal({kind:"customer"})}/><Field label="Search clients" value={query} onChangeText={setQuery}/>{state.customers.filter(c=>[c.name,c.email,c.phone].join(" ").toLowerCase().includes(query.toLowerCase())).map(c=>{const jobs=new Set(state.jobs.filter(j=>j.customerId===c.id&&j.brandId===state.activeBrandId).map(j=>j.id));const docs=state.documents.filter(d=>jobs.has(d.jobId));return <Card key={c.id}><H2>{c.name}</H2><Button title="Edit client" small kind="soft" onPress={()=>setModal({kind:"customer",id:c.id})}/><Small>{c.phone}</Small><Small>{c.email}</Small><Small>{c.address}</Small>{docs.map(d=><Button key={d.id} title={`${d.number} · ${d.title}`} kind="soft" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/>)}</Card>})}</>;
 }
 
-function DocumentCard({d,state,setState,setModal,close}){
+function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
  const [paymentAmount,setPaymentAmount]=useState("");
  const duplicate=()=>{const copy={...JSON.parse(JSON.stringify(d)),id:String(Date.now()),number:nextDocumentNumber(state,d.type),date:today(),status:"draft",payments:[],archived:false};delete copy.convertedTo;setState(current=>({...current,documents:[...current.documents,{...copy,number:nextDocumentNumber(current,d.type)}]}));setModal({kind:"doc",id:copy.id,type:copy.type})};
  const archive=()=>{setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,archived:!x.archived}:x)}));close()};
@@ -178,10 +182,34 @@ function DocumentCard({d,state,setState,setModal,close}){
   {d.type==="invoice"&&<Small>Paid {money(t.paid)} · Balance {money(t.balance)} · Due now {money(t.dueNow)}{t.lateFee>0?` · Late fee ${money(t.lateFee)}`:""}</Small>}
   {d.type==="invoice"&&d.status!=="void"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Button title="Record payment" kind="soft" onPress={recordPayment}/></>}
   {d.type==="invoice"&&!!d.payments?.length&&<><H2>Payment history</H2>{d.payments.map((p,index)=><Row key={p.id||index} label={displayDate(p.date)||"Date not recorded"} value={money(p.amount)}/>)}</>}
+  {d.type==="invoice"&&<InvoiceLinkPanel state={state} doc={d} links={invoiceLinks}/>}
   <View style={{gap:8,marginTop:14}}><Button title="Edit" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/><Button title="PDF / Share" kind="soft" onPress={doShare}/><Button title="Preview" kind="soft" onPress={()=>previewDocument(state,d).catch(e=>Alert.alert("Preview",String(e.message||e)))}/></View><View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/>{d.status==="draft"&&<Button title="Mark sent" small onPress={markSent}/>}
    {d.type==="estimate"&&d.status==="sent"&&<Button title="Accept" small onPress={accept}/>}
    {d.type==="estimate"&&d.status==="accepted"&&!d.convertedTo&&<Button title="Make invoice" small onPress={invoiceFromEstimate}/>}</View>
  </Card>
+}
+function InvoiceLinkPanel({state,doc,links}){
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ const rows=links.rows.filter(link=>link.document_id===doc.id);
+ const run=async fn=>{setBusy(true);setMessage("");try{await fn()}catch(error){setMessage(String(error.message||error))}finally{setBusy(false)}};
+ const create=()=>run(async()=>{
+  const link=await createInvoiceLink(state,doc,links.owner);
+  await links.refresh();
+  setMessage("Link created. Share it with your customer.");
+  await shareInvoiceLink(doc,link);
+ });
+ return <View style={{marginTop:14,paddingTop:12,borderTopWidth:1,borderTopColor:C.line}}>
+  <H2>Invoice link tracking</H2>
+  {links.status==="signed-out"?<Small>Sign in to your cloud account under More to create and track invoice links.</Small>:<>
+   {links.status==="checking"&&<Small>Checking link status…</Small>}
+   {links.status==="unavailable"&&<Small>Link status unavailable. Refresh when connected.</Small>}
+   {rows.length===0&&links.status==="ready"&&<Small>No tracked link created yet.</Small>}
+   {rows.map((link)=>{const status=linkState(link),active=!link.revoked_at&&Date.parse(link.expires_at)>Date.now();return <View key={link.id} style={{padding:12,backgroundColor:C.soft,borderRadius:10,marginVertical:6,gap:6}}><Text style={[styles.cardTitle,status?.tone==="good"&&styles.paidStatus]}>{status?.label}</Text>{link.first_opened_at&&<Small>First opened: {openedDateTime(link)}</Small>}<Small>Created {displayDate(link.created_at)} · Expires {displayDate(link.expires_at)}</Small>{active&&<><Button title="Share existing link" disabled={busy} kind="soft" onPress={()=>run(()=>shareInvoiceLink(doc,link))}/><Button title="Revoke link" disabled={busy} kind="soft" onPress={()=>Alert.alert("Revoke this invoice link?","Anyone using this link will lose access.",[{text:"Cancel",style:"cancel"},{text:"Revoke",style:"destructive",onPress:()=>run(async()=>{await revokeInvoiceLink(links.owner,link.id);await links.refresh()})}])}/></>}</View>})}
+   {doc.status!=="void"&&<><Small style={{marginVertical:8}}>A link shares a private PDF snapshot for 90 days. Anyone you send the link to can open it. Create a new link after editing and revoke outdated links. Automated previews can also request the link.</Small>{Platform.OS==="web"?<Small>Create tracked links in the iPhone app.</Small>:<Button title={busy?"Please wait…":"Create link & share"} disabled={busy} onPress={create}/>}</>}
+   <View style={{marginTop:8}}><Button title="Refresh link status" disabled={busy} kind="soft" onPress={()=>run(links.refresh)}/></View>
+  </>}
+  {message?<Small style={{marginTop:8}}>{message}</Small>:null}
+ </View>
 }
 const labelType=t=>({invoice:"Invoice",estimate:"Estimate",change_order:"Change Order"}[t]||t);
 
@@ -253,12 +281,12 @@ function CloudPanel({state,setState,cloudStatus,cloudBusy}){
  return <><H2>Cloud account</H2><Card>{user?<><Small>Signed in as {user.email}</Small><Small>{cloudStatus}</Small><View style={{height:10}}/><Button title={state.cloudBackupUserId===user.id?"Turn off automatic backup":"Turn on automatic backup"} kind="soft" disabled={busy} onPress={()=>{if(state.cloudBackupUserId===user.id)setState({...state,cloudBackupUserId:null});else Alert.alert("Enable automatic backup?","The records on this device will replace this account’s native cloud backup. Restore an existing backup first if you need it.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>setState({...state,cloudBackupUserId:user.id})}])}}/><View style={{height:12}}/><Button title="Back up to cloud" disabled={busy} onPress={backup}/><View style={{height:10}}/><Button title="Restore cloud backup" kind="soft" disabled={busy} onPress={restore}/><View style={{height:10}}/><Button title="Sign out" kind="soft" disabled={busy} onPress={()=>run(async()=>{setState({...state,cloudBackupUserId:null});const {error}=await cloud.auth.signOut();if(error)throw error;setStatus("Signed out. Local app records remain on this device.")})}/></>:<><Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address"/><Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"/><Button title="Sign in" disabled={busy} onPress={login}/><View style={{height:10}}/><Button title="Create account" kind="soft" disabled={busy} onPress={signup}/></>}{status?<Small style={{marginTop:12}}>{status}</Small>:null}<Small style={{marginTop:12}}>Assistant drafts download automatically while signed in. They remain drafts until you review them. Automatic backup is separate; restoring a full backup is manual.</Small></Card></>;
 }
 
-function ModalRouter({state,setState,modal,setModal,close}){
+function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
  const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",expense:"Add expense",mileage:"Log mileage",job:"New job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
  return <Modal transparent animationType="slide" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.back}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{padding:10}}><Text style={{fontWeight:"800",color:C.ink}}>Close</Text></TouchableOpacity></View>{modal.kind==="doc"?<DocForm state={state} setState={setState} type={modal.type} existing={state.documents.find(d=>d.id===modal.id)} close={close}/>:<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:40}}>
   {modal.kind==="customer"&&<CustomerForm state={state} setState={setState} id={modal.id} close={close}/>}
   {modal.kind==="brand"&&<BrandPicker state={state} setState={setState} close={close}/>}
-  {modal.kind==="document"&&state.documents.some(d=>d.id===modal.id)&&<DocumentCard d={state.documents.find(d=>d.id===modal.id)} state={state} setState={setState} setModal={setModal} close={close}/>}
+  {modal.kind==="document"&&state.documents.some(d=>d.id===modal.id)&&<DocumentCard invoiceLinks={invoiceLinks} d={state.documents.find(d=>d.id===modal.id)} state={state} setState={setState} setModal={setModal} close={close}/>}
   {modal.kind==="expense"&&<ExpenseForm state={state} setState={setState} close={close}/>}
   {modal.kind==="mileage"&&<MileageForm state={state} setState={setState} close={close} prefill={modal.prefill}/>}
   {modal.kind==="job"&&<JobForm state={state} setState={setState} close={close}/>}

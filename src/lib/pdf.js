@@ -46,3 +46,11 @@ export async function shareDocument(state, doc){
 }
 
 export async function previewDocument(state,doc){await Print.printAsync({html:await printHtml(state,doc)});}
+
+
+export async function invoicePDFBase64(state,doc){
+ const result=await Print.printToFileAsync({html:await printHtml(state,doc),base64:true});
+ if(!result.base64)throw new Error("Unable to generate PDF on this device.");
+ if(result.base64.length>4*1024*1024)throw new Error("PDF exceeds the 3 MB limit. Reduce the size of attached photos.");
+ return result.base64;
+}
