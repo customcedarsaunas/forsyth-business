@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const calc=await readFile('src/lib/calc.js','utf8');
 const selectors=(await readFile('src/lib/salesNavigation.js','utf8')).replace(/^import .*;\n/m,'');
-const {salesDocuments,documentStatus,documentParty,documentTotals}=await import('data:text/javascript;base64,'+Buffer.from(calc+'\n'+selectors).toString('base64'));
+const {salesDocuments,documentStatus,documentParty,documentTotals,displayDate,rowStatus,groupSalesByYear,recordedPayments}=await import('data:text/javascript;base64,'+Buffer.from(calc+'\n'+selectors).toString('base64'));
 const base={type:'invoice',brandId:'jfe',jobId:'j1',date:'2026-12-20',items:[{qty:1,unitPrice:100,taxCode:'GST'}],payments:[],status:'sent'};
 const doc=(id,extra={})=>({...base,id,number:'INV-'+id,...extra});
 const state={activeBrandId:'jfe',settings:{gstRate:.05,pstRate:.07},jobs:[{id:'j1',name:'Roof job',customerId:'c1'}],customers:[{id:'c1',name:'Original Client'}],documents:[
@@ -24,3 +24,16 @@ assert.equal(documentStatus(doc('x',{archived:true}),{balance:100}),'Archived');
 assert.equal(documentTotals(state.documents[0],state.settings).total,105);
 assert.equal(JSON.stringify(state),before,'Navigation cannot mutate business records');
 console.log('PASS: brand separation, search, draft/outstanding/paid/archive filters, estimate conversion status and no data mutation.');
+
+const more={...state,documents:[...state.documents,doc('10',{date:'2025-12-30',payments:[{id:'p1',amount:20,date:'2026-01-03'}],status:'partial',dueDate:'2026-01-15'}),doc('11',{date:'2026-12-21',payments:[{amount:105,date:'2026-12-21'}],status:'paid'})]};
+assert.deepEqual(salesDocuments(more,'invoice').map(d=>d.id),['11','6','3','2','1','10']);
+const groups=groupSalesByYear(salesDocuments(more,'invoice'),state.settings,'all','invoice');
+assert.deepEqual(groups.map(g=>[g.year,g.amount]),[['2026',315],['2025',105]]);
+assert.deepEqual(groupSalesByYear(salesDocuments(more,'invoice','outstanding'),state.settings,'outstanding','invoice').map(g=>g.amount),[105,85]);
+assert.equal(rowStatus(more.documents.at(-1),{balance:0}).text,'Paid '+displayDate('2026-12-21'));
+assert.equal(rowStatus(state.documents[2],{balance:0}).text,'Paid');
+assert.equal(rowStatus(more.documents.at(-2),{balance:85,paid:20}).text,'Part paid · Due '+displayDate('2026-01-15'));
+assert.equal(displayDate('2026-02-31'),'');
+assert.equal(recordedPayments(more)[0].doc.id,'11');
+assert.equal(recordedPayments({...more,activeBrandId:'sauna'}).length,0);
+console.log('PASS: chronological rows, accurate year totals, balance totals, actual payment dates, brand-specific payment history.');

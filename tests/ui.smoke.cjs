@@ -8,9 +8,8 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.goto('http://127.0.0.1:8766');
   const selectBiz=async()=>{await page.getByText('Choose your business',{exact:true}).waitFor();await page.getByRole('button',{name:/Forsyth Enterprises/}).click()};
   await selectBiz();
-  await page.getByText('+ New Invoice',{exact:true}).waitFor();
-  await page.screenshot({path:'dist-web/home-review.png',fullPage:true});
-  await page.getByText('+ New Invoice',{exact:true}).click();
+  await page.getByRole('button',{name:'New Invoice',exact:true}).waitFor();
+  await page.getByRole('button',{name:'New Invoice',exact:true}).click();
   await page.getByLabel('Job name',{exact:true}).fill('Test fence');
   await page.getByLabel('Client',{exact:true}).fill('Test Client');
   await page.getByLabel('Primary email',{exact:true}).fill('test@example.invalid');
@@ -35,6 +34,22 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsyth-business-v2')||'{}').documents?.[0]?.payments?.[0]?.amount===50);
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.screenshot({path:'dist-web/saved-invoice-review.png',fullPage:true});
+  await page.getByRole('button',{name:'Outstanding',exact:true}).click();
+  await page.getByRole('button',{name:/Invoice INV-0001 Test Client/}).waitFor();
+  await page.getByRole('button',{name:'Paid',exact:true}).click();
+  await page.getByText('No matching documents',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'All',exact:true}).click();
+  await page.getByRole('button',{name:'Search documents',exact:true}).click();
+  await page.getByLabel('Search',{exact:true}).fill('unmatched');
+  await page.getByText('No matching documents',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Search documents',exact:true}).click();
+  await page.getByRole('button',{name:/Invoice INV-0001 Test Client/}).waitFor();
+  await page.getByRole('tab',{name:'Payments',exact:true}).click();
+  await page.getByRole('button',{name:'Recorded',exact:true}).click();
+  await page.getByRole('button',{name:'View payment on INV-0001',exact:true}).waitFor();
+  await page.getByRole('tab',{name:'Bookkeeping',exact:true}).click();
+  await page.getByRole('button',{name:/^Expenses/}).waitFor();
+  await page.getByRole('tab',{name:'Invoices',exact:true}).click();
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('forsyth-business-v2')));
   assert.equal(state.customers[0].name,'Test Client');assert.equal(state.documents[0].items[0].unit,'hours');assert.equal(state.documents[0].status,'partial');assert.deepEqual(state.documents[0].paymentPlan,[50,50]);
   await page.getByRole('button',{name:'Switch company',exact:true}).click();
@@ -43,6 +58,19 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.reload();await selectBiz();
   const reloaded=await page.evaluate(()=>JSON.parse(localStorage.getItem('forsyth-business-v2')));
   assert.equal(reloaded.documents[0].payments[0].amount,50);assert.deepEqual(errors,[]);
+  // Fictional preview records only in this isolated browser, never in the repo or user's account.
+  await page.evaluate(()=>{
+    const sample=JSON.parse(localStorage.getItem('forsyth-business-v2'));
+    const base=sample.documents[0];
+    const records=[['Maple Workshop', 2450,'sent','2026-12-19','2026-12-29',0],['Cedar Ridge Demo',1680,'paid','2026-12-16','2026-12-30',1680],['Pine View Sample',3200,'partial','2026-12-14','2026-12-21',800],['Harbour Demo',860,'paid','2026-12-11','2026-12-15',860],['Spruce Studio',1250,'draft','2026-12-09','2026-12-25',0],['Hilltop Sample',650,'sent','2026-12-03','2026-12-30',0],['Valley Demo',1140,'paid','2025-12-31','2026-01-10',1140]];
+    sample.documents=records.map(([name,total,status,date,dueDate,paid],i)=>({...base,id:'preview-'+i,number:'INV-'+String(100+i).padStart(4,'0'),billTo:{name},date,dueDate,status,lateFeeEnabled:false,paymentPlan:[100],items:[{description:'Sample work',qty:1,unitPrice:total,taxCode:'EXEMPT'}],payments:paid?[{id:'demo-payment-'+i,amount:paid,date:'2026-12-19'}]:[]}));
+    localStorage.setItem('forsyth-business-v2',JSON.stringify(sample));
+  });
+  await page.reload();await selectBiz();
+  await page.getByRole('button',{name:/Invoice INV-0100 Maple Workshop/}).waitFor();
+  await page.screenshot({path:'dist-web/home-review.png',fullPage:true});
+  await page.getByRole('tab',{name:'Payments',exact:true}).click();
+  await page.screenshot({path:'dist-web/payments-review.png',fullPage:true});
   console.log('PASS: startup company selection, invoice creation, true draft preview, payment, company switch, and reload persistence.');
  }
 
