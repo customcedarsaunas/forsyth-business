@@ -1,3 +1,19 @@
+const invalid=message=>{throw Error(message)};
+const validImportedDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+export function validateAccountingArrays(state){
+ for(const key of ['legacyInvoices','bankTransactions']){
+  if(state[key]===undefined)continue;
+  if(!Array.isArray(state[key]))invalid('Invalid saved '+key+'.');
+  const ids=new Set();
+  for(const row of state[key]){
+   if(!row||typeof row.id!=='string'||ids.has(row.id))invalid('Invalid or duplicate '+key+' record.');
+   ids.add(row.id);
+   if(key==='legacyInvoices'&&(!validImportedDate(row.date)||!Number.isSafeInteger(row.totalCents)||!state.brands.some(b=>b.id===row.brandId)))invalid('Invalid historical invoice.');
+   if(key==='bankTransactions'&&(!validImportedDate(row.date)||!Number.isSafeInteger(row.amountCents)||!row.amountCents||!row.accountKey))invalid('Invalid bank transaction.');
+  }
+ }
+ return state;
+}
 // V18 imports merge into local records. Repeated imports never duplicate records.
 const number=(value,label)=>{const n=Number(value??0);if(!Number.isFinite(n)||n<0)throw new Error(`Invalid ${label}.`);return n;};
 const brandFor=(name,state)=>{const id=/sauna/i.test(name||"")?"sauna":"jfe";const brand=state.brands.find(b=>b.id===id);if(!brand)throw new Error("Missing business profile.");return brand.id;};
@@ -11,7 +27,7 @@ export function validateNativeBackup(state){
  const brands=new Set(state.brands.map(b=>b.id)),jobs=new Set(state.jobs.map(j=>j.id)),customers=new Set(state.customers.map(c=>c.id));
  for(const job of state.jobs)if(!brands.has(job.brandId)||!customers.has(job.customerId))throw new Error('Job has a missing business or client.');
  for(const doc of state.documents){if(!brands.has(doc.brandId)||!jobs.has(doc.jobId)||!Array.isArray(doc.items))throw new Error('Document has missing records.');for(const line of doc.items){number(line.qty,'quantity');number(line.unitPrice,'price');}for(const p of doc.payments||[])number(p.amount,'payment');}
- return {...state,cloudBackupUserId:null};
+ return {...validateAccountingArrays(state),legacyInvoices:state.legacyInvoices||[],bankTransactions:state.bankTransactions||[],cloudBackupUserId:null};
 }
 export function migratePrototype(input,current){
  if(!input||!Array.isArray(input.docs)||!Array.isArray(input.clients)||!Array.isArray(input.expenses))throw new Error("Choose a Forsyth v18 JSON backup.");

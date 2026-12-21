@@ -9,8 +9,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {prototypeBackup,authenticatedUser} from '../lib/cloud';
 import {portableBackup} from '../lib/photos';
 import {accountantCsv} from '../lib/export';
+import {accountingReviewCsv,reviewYears} from '../lib/accountingReview';
 import {saveState} from '../lib/store';
-import {Card,H2,Small,Button} from './ui';
+import {Card,H2,Small,Button,Chip} from './ui';
 
 export async function exportText(text,name,mime){
  if(Platform.OS==='web'){
@@ -23,7 +24,7 @@ export async function exportText(text,name,mime){
 }
 export function BackupPanel({state,setState,cloudBusy=false}){
  const latest=useRef(state);latest.current=state;
- const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[reviewYear,setReviewYear]=useState('all');
  const run=async(fn)=>{setBusy(true);try{await fn()}catch(e){Alert.alert('Backup',String(e.message||e))}finally{setBusy(false)}};
  const exportBackup=()=>run(async()=>{await exportText(JSON.stringify(await portableBackup(state),null,2),`forsyth-business-${new Date().toISOString().slice(0,10)}.json`,'application/json');setMessage('Backup ready to save or share.');});
  const importBackup=()=>run(async()=>{
@@ -35,6 +36,6 @@ export function BackupPanel({state,setState,cloudBusy=false}){
   Alert.alert('Import v18 records?',`Add ${docs} documents and ${expenses} expenses. Existing local records are kept.`,[{text:'Cancel',style:'cancel'},{text:'Import',onPress:()=>run(async()=>{setState(current=>migratePrototype(data,current));setMessage('Prototype records imported. Existing records were kept.');})}]);
  });
  const importCloud=()=>run(async()=>{const backup=await prototypeBackup();const merged=migratePrototype(backup.state,state);Alert.alert('Import prototype cloud records?',`Add ${merged.documents.length-state.documents.length} documents. Existing local records stay.`,[{text:'Cancel',style:'cancel'},{text:'Import',onPress:()=>run(async()=>{const user=await authenticatedUser();if(user.id!==backup.userId)throw new Error('Account changed. Import cancelled.');setState(current=>migratePrototype(backup.state,current));setMessage('Prototype cloud records imported.');})}]);});
- return <><H2>Backup & Export</H2><Card><Button title='Export Tax CSV' disabled={busy} kind='soft' onPress={()=>run(()=>exportText(accountantCsv(state),'forsyth-tax-export.csv','text/csv'))}/><View style={{height:12}}/><Button title='Download Full Backup' disabled={busy} onPress={exportBackup}/><View style={{height:12}}/><Button title='Import / restore JSON backup' kind='soft' disabled={busy} onPress={importBackup}/><View style={{height:12}}/><Button title='Import v18 cloud records' kind='soft' disabled={busy} onPress={importCloud}/><Small style={{marginTop:12}}>Sign in under More to import your prototype cloud records. Import adds prototype clients, documents, payments and expenses. Reimporting the same records does not duplicate them.</Small>{message?<Small style={{marginTop:10}}>{message}</Small>:null}</Card></>;
+ return <><H2>Backup & Export</H2><Card><H2>Accountant review</H2><Small>Includes both businesses, invoice totals, dated payments, expenses, mileage, historical invoice summaries and bank match status. These are separate record types; do not sum the entire export as revenue. Missing dates are included for review. This is not a verified ledger or tax return.</Small><View style={{flexDirection:'row',flexWrap:'wrap',marginTop:12}}>{['all',...reviewYears(state)].map(y=><Chip key={y} text={y==='all'?'All dates':y} active={reviewYear===y} onPress={()=>setReviewYear(y)}/>)}</View><Button title="Export accountant review CSV" disabled={busy} onPress={()=>run(()=>exportText(accountingReviewCsv(state,reviewYear),'forsyth-accountant-review-'+reviewYear+'.csv','text/csv'))}/></Card><Card><Button title='Export Tax CSV' disabled={busy} kind='soft' onPress={()=>run(()=>exportText(accountantCsv(state),'forsyth-tax-export.csv','text/csv'))}/><View style={{height:12}}/><Button title='Download Full Backup' disabled={busy} onPress={exportBackup}/><View style={{height:12}}/><Button title='Import / restore JSON backup' kind='soft' disabled={busy} onPress={importBackup}/><View style={{height:12}}/><Button title='Import v18 cloud records' kind='soft' disabled={busy} onPress={importCloud}/><Small style={{marginTop:12}}>Sign in under More to import your prototype cloud records. Import adds prototype clients, documents, payments and expenses. Reimporting the same records does not duplicate them.</Small>{message?<Small style={{marginTop:10}}>{message}</Small>:null}</Card></>;
 }
 

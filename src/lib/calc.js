@@ -2,7 +2,7 @@ export function round2(n){ return Math.round((Number(n)+Number.EPSILON)*100)/100
 export function money(n){ return "$"+round2(n||0).toLocaleString("en-CA",{minimumFractionDigits:2,maximumFractionDigits:2}); }
 export function nextDocumentNumber(state,type){
  const prefix=type==="invoice"?state.settings.invoicePrefix:type==="estimate"?state.settings.estimatePrefix:state.settings.changePrefix;
- const numbers=state.documents.filter(d=>d.type===type).map(d=>Number(String(d.number||"").match(/(\d+)$/)?.[1]||0));
+ const numbers=[...state.documents.filter(d=>d.type===type),...(type==="invoice"?state.legacyInvoices||[]:[])].map(d=>Number(String(d.number||"").match(/(\d+)$/)?.[1]||0));
  return `${prefix}-${String(Math.max(0,...numbers)+1).padStart(4,"0")}`;
 }
 

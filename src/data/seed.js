@@ -147,6 +147,7 @@ export const SEED = {
   "mileage": [],
   "ledger": [],
   "bankTransactions": [],
+  "legacyInvoices": [],
   "receipts": [],
   "activity": []
 };

@@ -5,6 +5,7 @@ import {DraftSync} from "./src/components/DraftSync";
 import {ConnectedSupplierInbox} from "./src/components/SupplierInbox";
 import {EXPENSE_CATEGORIES,suggestCategory,emailSourceUrl} from "./src/lib/supplierExpenses";
 import {JOB_STAGES,jobStageLabel,upcomingJobActions,validateJobProgress,updateJobProgress} from "./src/lib/jobWorkflow";
+import {MigrationPanel} from "./src/components/MigrationPanel";
 import {BackupPanel} from "./src/components/BackupPanel";
 import {cloud,backupState,restoreState} from "./src/lib/cloud";
 import {Contact} from "expo-contacts";
@@ -24,7 +25,7 @@ import {NavIcon} from "./src/components/NavIcon";
 import {localDate,validDate,scopedRecords,businessOverview,availableYears,recordsInYear} from "./src/lib/businessOverview";
 
 const TABS=["Home","Invoices","Estimates","Bookkeeping","More"];
-const activeTab=t=>["Expenses","Mileage","Tax","Jobs","Payments","Backup"].includes(t)?"Bookkeeping":TABS.includes(t)?t:"More";
+const activeTab=t=>["Expenses","Mileage","Tax","Jobs","Payments","Backup","Migration"].includes(t)?"Bookkeeping":TABS.includes(t)?t:"More";
 const brandLogo=b=>b.logoUri?{uri:b.logoUri}:b.id==="sauna"?require("./assets/sauna.png"):require("./assets/jfe.png");
 const today=()=>localDate();
 
@@ -76,6 +77,7 @@ export default function App(){
       {tab==="Expenses"&&<Expenses state={state} setState={setState} setModal={setModal}/>}
       {tab==="Mileage"&&<Mileage state={state} setState={setState} setModal={setModal}/>}
       {tab==="Tax"&&<Reports state={state}/>}
+      {tab==="Migration"&&<MigrationPanel state={state} setState={setState}/>}
       {tab==="Backup"&&<BackupPanel state={state} setState={setState} cloudBusy={cloudIsBusy}/>}
       {tab==="More"&&<More state={state} setState={setState} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} cloudBusy={cloudIsBusy}/>}
     </ScrollView>}
@@ -150,7 +152,7 @@ function Sales({state,setModal,type,invoiceLinks}){
 function Bookkeeping({state,setTab}){
  const {received,expenses,cash}=businessOverview(state);
  return <><H1>Bookkeeping</H1><Card style={{marginTop:12}}><Row label="Recorded payments" value={money(received)} bold/><Row label="Recorded expenses" value={money(expenses)}/><Row label="Net recorded cash" value={money(cash)} bold/></Card>
- <Card style={{paddingVertical:4}}>{[["Payments","Payments"],["Expenses","Expenses"],["Mileage","Mileage"],["Job cash summary","Jobs"],["Tax & Reports","Tax"],["Backup & Export","Backup"]].map(([label,destination])=><TouchableOpacity accessibilityRole="button" key={destination} style={styles.menuRow} onPress={()=>setTab(destination)}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card></>;
+ <Card style={{paddingVertical:4}}>{[["Payments","Payments"],["Expenses","Expenses"],["Mileage","Mileage"],["Job cash summary","Jobs"],["Tax & Reports","Tax"],["Import & reconciliation","Migration"],["Backup & Export","Backup"]].map(([label,destination])=><TouchableOpacity accessibilityRole="button" key={destination} style={styles.menuRow} onPress={()=>setTab(destination)}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card></>;
 }
 function Payments({state,setModal}){
  const [view,setView]=useState("due");
@@ -445,20 +447,20 @@ function DraftPreview({state,draft,close,saved=false}){
 }
 
 function ExpenseForm({state,setState,close}){
- const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(""),[cat,setCat]=useState(""),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null);
+ const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(""),[cat,setCat]=useState(""),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null),[date,setDate]=useState(today());
  const categoryChosen=useRef(false);
  const changeVendor=value=>{setVendor(value);if(!categoryChosen.current)setCat(suggestCategory(value));};
  const pick=async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setReceipt(await keepPhoto(r.assets[0].uri))}catch(error){Alert.alert("Receipt photo",String(error.message||error))}};
- const save=()=>{if(!vendor.trim()||!cat||!Number.isFinite(Number(net))||Number(net)<=0||[gst,pst].some(v=>v!==""&&(!Number.isFinite(Number(v))||Number(v)<0)))return Alert.alert("Check expense","Enter a supplier, category and valid amounts.");setState(current=>({...current,expenses:[...current.expenses,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,vendor:vendor.trim(),jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]}));close()};
- return <><Field label="Vendor / description" value={vendor} onChangeText={changeVendor}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
+ const save=()=>{if(!validDate(date)||date>today())return Alert.alert("Check expense date","Enter the actual expense date (not in the future).");if(!vendor.trim()||!cat||!Number.isFinite(Number(net))||Number(net)<=0||round2(Number(net))!==Number(net)||[gst,pst].some(v=>v!==""&&(!Number.isFinite(Number(v))||Number(v)<0||round2(Number(v))!==Number(v))))return Alert.alert("Check expense","Enter a supplier, category and valid dollar amounts (two decimal places).");setState(current=>({...current,expenses:[...current.expenses,{id:String(Date.now()),date,brandId:state.activeBrandId,vendor:vendor.trim(),jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]}));close()};
+ return <><Field label="Vendor / description" value={vendor} onChangeText={changeVendor}/><Field label="Expense date (YYYY-MM-DD)" value={date} onChangeText={setDate}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
  <Text style={s.label}>Category</Text><View style={styles.wrap}>{EXPENSE_CATEGORIES.map(x=><Chip key={x} text={x} active={cat===x} onPress={()=>{categoryChosen.current=true;setCat(x)}}/>)}</View>
  <Field label="Net amount before tax" value={net} onChangeText={setNet} keyboardType="decimal-pad"/><View style={styles.two}><View style={{flex:1}}><Field label="GST paid" value={gst} onChangeText={setGst} keyboardType="decimal-pad"/></View><View style={{flex:1}}><Field label="PST paid" value={pst} onChangeText={setPst} keyboardType="decimal-pad"/></View></View>
  <Button title={receipt?"Receipt attached":"Attach receipt photo"} kind="soft" onPress={pick}/><View style={{height:10}}/><Button title="Save expense" onPress={save}/></>;
 }
 function MileageForm({state,setState,close,prefill}){
- const [km,setKm]=useState(prefill?String(prefill):""),[jobId,setJobId]=useState(""),[purpose,setPurpose]=useState("Job travel");
- const save=()=>{if(!Number.isFinite(Number(km))||Number(km)<=0)return Alert.alert("Enter positive kilometres");setState(current=>({...current,mileage:[...current.mileage,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,km:Number(km),jobId,purpose:purpose.trim()||"Job travel"}]}));close()};
- return <><Field label="Kilometres" value={km} onChangeText={setKm} keyboardType="decimal-pad"/><Field label="Purpose" value={purpose} onChangeText={setPurpose}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General business" active={!jobId} onPress={()=>setJobId("")}/>{scopedRecords(state).jobs.map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View><Button title="Save trip" onPress={save}/></>;
+ const [km,setKm]=useState(prefill?String(prefill):""),[jobId,setJobId]=useState(""),[purpose,setPurpose]=useState("Job travel"),[date,setDate]=useState(today());
+ const save=()=>{if(!validDate(date)||date>today())return Alert.alert("Check travel date","Enter the actual travel date (not in the future).");if(!Number.isFinite(Number(km))||Number(km)<=0)return Alert.alert("Enter positive kilometres");setState(current=>({...current,mileage:[...current.mileage,{id:String(Date.now()),date,brandId:state.activeBrandId,km:Number(km),jobId,purpose:purpose.trim()||"Job travel"}]}));close()};
+ return <><Field label="Kilometres" value={km} onChangeText={setKm} keyboardType="decimal-pad"/><Field label="Travel date (YYYY-MM-DD)" value={date} onChangeText={setDate}/><Field label="Purpose" value={purpose} onChangeText={setPurpose}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General business" active={!jobId} onPress={()=>setJobId("")}/>{scopedRecords(state).jobs.map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View><Button title="Save trip" onPress={save}/></>;
 }
 function JobForm({state,setState,close}){
  const [email,setEmail]=useState(""),[phone,setPhone]=useState(""),[address,setAddress]=useState(""),[sourceContactId,setSourceContactId]=useState(null);
