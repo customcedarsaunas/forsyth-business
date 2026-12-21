@@ -67,3 +67,8 @@ export function groupSalesByYear(docs,settings,filter,type){
 export function recordedPayments(state){
   return state.documents.filter(d=>d.brandId===state.activeBrandId&&d.type==='invoice').flatMap(doc=>(doc.payments||[]).filter(p=>Number.isFinite(Number(p.amount))&&Number(p.amount)>0).map((payment,index)=>({doc,payment,key:doc.id+':'+(payment.id||index),name:documentParty(state,doc).name}))).sort((a,b)=>String(b.payment.date||'').localeCompare(String(a.payment.date||'')));
 }
+
+// Drafts and void documents are not money currently owed. Include all brands.
+export function openIssuedInvoiceBalance(state){
+ return round2(state.documents.filter(d=>d.type==='invoice'&&!d.archived&&!['draft','void'].includes(d.status)).reduce((sum,d)=>sum+Math.max(0,documentTotals(d,state.settings).balance),0));
+}

@@ -1,7 +1,10 @@
 import {AppAlert as Alert} from "./src/lib/alerts";
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {SafeAreaView,KeyboardAvoidingView,Keyboard,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,StyleSheet,StatusBar} from "react-native";
+import {SafeAreaView,KeyboardAvoidingView,Keyboard,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,StyleSheet,StatusBar,Linking} from "react-native";
 import {DraftSync} from "./src/components/DraftSync";
+import {ConnectedSupplierInbox} from "./src/components/SupplierInbox";
+import {EXPENSE_CATEGORIES,suggestCategory,emailSourceUrl} from "./src/lib/supplierExpenses";
+import {JOB_STAGES,jobStageLabel,upcomingJobActions,validateJobProgress,updateJobProgress} from "./src/lib/jobWorkflow";
 import {BackupPanel} from "./src/components/BackupPanel";
 import {cloud,backupState,restoreState} from "./src/lib/cloud";
 import {Contact} from "expo-contacts";
@@ -11,7 +14,7 @@ import {loadState,saveState,resetState} from "./src/lib/store";
 import {money,nextDocumentNumber,documentTotals,jobSummary,yearSummary,round2} from "./src/lib/calc";
 import {keepPhoto} from "./src/lib/photos";
 import {shareDocument,previewDocument} from "./src/lib/pdf";
-import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate} from "./src/lib/salesNavigation";
+import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate,openIssuedInvoiceBalance} from "./src/lib/salesNavigation";
 import {LINK_URL,useInvoiceLinks,createInvoiceLink,revokeInvoiceLink,shareInvoiceLink} from "./src/lib/invoiceLinks";
 import {linkState,latestInvoiceLinks,openedDateTime} from "./src/lib/invoiceLinkStatus";
 import {H1,H2,Small,Card,Button,Field,Chip,Row,Pill,C,s} from "./src/components/ui";
@@ -44,10 +47,10 @@ export default function App(){
 
   if(!state) return <SafeAreaView style={styles.center}><Text>Loading Forsyth Business…</Text></SafeAreaView>;
   const brand=state.brands.find(b=>b.id===state.activeBrandId)||state.brands[0];
-  const outstanding=state.documents.filter(d=>d.type==="invoice"&&d.status!=="void").reduce((sum,d)=>sum+Math.max(0,documentTotals(d,state.settings).balance),0);
+  const outstanding=openIssuedInvoiceBalance(state);
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content"/>
-    <DraftSync setState={setState} visible={!chooseCompany&&tab==="More"}/>
+    <DraftSync state={state} setState={setState} visible={!chooseCompany&&tab==="More"}/>
     {chooseCompany?<View style={styles.startPage}>
       <Text style={styles.startTitle}>Forsyth Business</Text>
       <Small style={{marginBottom:24}}>Choose your business</Small>
@@ -65,7 +68,7 @@ export default function App(){
       {tab==="Home"&&<Home state={state} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} outstanding={outstanding}/>} 
       {tab==="Clients"&&<Clients state={state} setModal={setModal}/>}
       {tab==="Jobs"&&<Jobs state={state} setModal={setModal}/>}
-      {tab==="Expenses"&&<Expenses state={state} setModal={setModal}/>}
+      {tab==="Expenses"&&<Expenses state={state} setState={setState} setModal={setModal}/>}
       {tab==="Mileage"&&<Mileage state={state} setState={setState} setModal={setModal}/>}
       {tab==="Tax"&&<Reports state={state}/>}
       {tab==="Backup"&&<BackupPanel state={state} setState={setState} cloudBusy={cloudIsBusy}/>}
@@ -81,17 +84,20 @@ export default function App(){
 function Home({state,setModal,setTab,outstanding}){
  const brand=state.brands.find(b=>b.id===state.activeBrandId)||state.brands[0];
  const brandJobs=new Set(state.jobs.filter(j=>j.brandId===brand.id).map(j=>j.id));
- const invoices=state.documents.filter(d=>d.type==="invoice"&&brandJobs.has(d.jobId));
+ const invoices=state.documents.filter(d=>d.type==="invoice"&&brandJobs.has(d.jobId)&&!["draft","void"].includes(d.status));
+ const actions=upcomingJobActions(state);
  const received=invoices.reduce((sum,d)=>sum+documentTotals(d,state.settings).paid,0);
  const expenses=state.expenses.filter(e=>e.brandId===brand.id||brandJobs.has(e.jobId)).reduce((sum,e)=>sum+(Number(e.netAmount??e.amount??0)+Number(e.gst||0)+Number(e.pst||0)),0);
  return <>
   <H1>Overview</H1>
-  <View style={styles.owedCard}><Text style={styles.owedLabel}>Total owed across both businesses</Text><Text style={styles.owedAmount}>{money(outstanding)}</Text><TouchableOpacity onPress={()=>setTab("Invoices")}><Text style={styles.owedLink}>View invoices  ›</Text></TouchableOpacity></View>
+  <View style={styles.owedCard}><Text style={styles.owedLabel}>Open issued invoices · both businesses</Text><Text style={styles.owedAmount}>{money(outstanding)}</Text><TouchableOpacity onPress={()=>setTab("Invoices")}><Text style={styles.owedLink}>View invoices  ›</Text></TouchableOpacity></View>
   <View style={styles.quickActions}>
     <TouchableOpacity accessibilityRole="button" style={styles.primaryHomeAction} onPress={()=>setModal({kind:"doc",type:"estimate"})}><Text style={styles.homeActionText}>+ New Estimate</Text></TouchableOpacity>
     <TouchableOpacity accessibilityRole="button" style={styles.secondaryHomeAction} onPress={()=>setModal({kind:"doc",type:"invoice"})}><Text style={styles.homeSecondaryText}>+ New Invoice</Text></TouchableOpacity>
   </View>
-  <Card><Row label="Revenue received" value={money(received)} bold/><Row label="Expenses" value={money(expenses)}/><Row label="Net" value={money(received-expenses)} bold/></Card>
+  <Card><Row label="Recorded payments" value={money(received)} bold/><Row label="Recorded expenses" value={money(expenses)}/><Row label="Cash snapshot" value={money(received-expenses)} bold/></Card>
+   <H2>Next actions · both businesses</H2>
+   <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Update job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobProgress",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{state.brands.find(b=>b.id===j.brandId)?.displayName} · {jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs. Add a job to track the next step.</Small>}</Card>
   <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Mileage","Mileage"],["Estimates","Estimates"],["Invoices","Invoices"],["Clients & History","Clients"],["Job Profitability","Jobs"],["Tax & Reports","Tax"],["Backup & Export","Backup"]].map(([label,destination])=><TouchableOpacity key={destination} accessibilityRole="button" onPress={()=>setTab(destination)} style={styles.menuRow}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>
  </>;
 }
@@ -101,14 +107,14 @@ function Action({t,f}){return <TouchableOpacity onPress={f} style={styles.action
 
 function Jobs({state,setModal}){
  return <><View style={styles.titleRow}><View><H1>Jobs</H1><Small>Each job keeps its sales, actual costs, payments, mileage and profit together.</Small></View><Button title="+ Job" small onPress={()=>setModal({kind:"job"})}/></View>
-  {state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><JobCard key={j.id} state={state} job={j} detailed/> )}</>;
+  {state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><JobCard key={j.id} state={state} job={j} detailed setModal={setModal}/> )}</>;
 }
-function JobCard({state,job,detailed}){
+function JobCard({state,job,detailed,setModal}){
  const c=state.customers.find(x=>x.id===job.customerId),q=jobSummary(state,job.id);
  return <Card>
-  <View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{job.name}</Text><Small>{c?.name}</Small></View><Pill text={job.status}/></View>
+  <View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{job.name}</Text><Small>{c?.name}</Small></View><Pill text={jobStageLabel(job.status)}/></View>
   <View style={styles.three}><Mini l="Received" v={money(q.payments)}/><Mini l="Costs" v={money(q.directCosts)}/><Mini l="Net so far" v={money(q.profit)}/></View>
-  {detailed&&<><Row label="Payments received" value={money(q.payments)}/><Row label="Mileage" value={`${round2(state.mileage.filter(m=>m.jobId===job.id).reduce((s,m)=>s+Number(m.km||0),0))} km`}/><Small>{job.notes}</Small></>}
+  {detailed&&<><Row label="Payments received" value={money(q.payments)}/><Row label="Mileage" value={`${round2(state.mileage.filter(m=>m.jobId===job.id).reduce((s,m)=>s+Number(m.km||0),0))} km`}/><Small>{job.notes}</Small><Small>Next action: {job.nextAction||"Not set"}{job.nextActionDate?" · "+displayDate(job.nextActionDate):""}</Small>{!!job.scheduledDate&&<Small>Scheduled: {displayDate(job.scheduledDate)}</Small>}<Button title="Update job" kind="soft" small onPress={()=>setModal({kind:"jobProgress",id:job.id})}/></>}
  </Card>
 }
 const Mini=({l,v})=><View style={{flex:1}}><Small>{l}</Small><Text style={{fontWeight:"900",fontSize:15,marginTop:3}}>{v}</Text></View>;
@@ -214,12 +220,13 @@ function InvoiceLinkPanel({state,doc,links}){
 }
 const labelType=t=>({invoice:"Invoice",estimate:"Estimate",change_order:"Change Order"}[t]||t);
 
-function Expenses({state,setModal}){
+function Expenses({state,setState,setModal}){
  const activeJobs=new Set(state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=>j.id));const expenses=state.expenses.filter(e=>e.brandId===state.activeBrandId||activeJobs.has(e.jobId));
  const totals={net:0,gst:0,pst:0}; expenses.forEach(e=>{totals.net+=Number(e.netAmount||e.amount||0);totals.gst+=Number(e.gst||0);totals.pst+=Number(e.pst||0)});
  return <><View style={styles.titleRow}><View><H1>Expenses</H1><Small>Attach every cost to a job when possible so profit stays real.</Small></View><Button title="+ Expense" small onPress={()=>setModal({kind:"expense"})}/></View>
  <Card><Row label="Net business expense" value={money(totals.net)}/><Row label="GST paid / potential ITC" value={money(totals.gst)}/><Row label="PST paid" value={money(totals.pst)}/></Card>
- {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount||e.amount||0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small></Card>)}</>;
+ <ConnectedSupplierInbox state={state} setState={setState}/><H2>Recorded expenses</H2>
+  {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount||e.amount||0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small>{!!emailSourceUrl(e.supplierSource)&&<Button title="Open original supplier email" kind="soft" small onPress={()=>Linking.openURL(emailSourceUrl(e.supplierSource)).catch(()=>Alert.alert("Cannot open email"))}/>}</Card>)}</>;
 }
 
 function Mileage({state,setState,setModal}){
@@ -283,7 +290,7 @@ function CloudPanel({state,setState,cloudStatus,cloudBusy}){
 }
 
 function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
- const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",expense:"Add expense",mileage:"Log mileage",job:"New job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
+ const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",expense:"Add expense",mileage:"Log mileage",job:"New job",jobProgress:"Update job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
  return <Modal transparent animationType="slide" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.back}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{padding:10}}><Text style={{fontWeight:"800",color:C.ink}}>Close</Text></TouchableOpacity></View>{modal.kind==="doc"?<DocForm state={state} setState={setState} type={modal.type} existing={state.documents.find(d=>d.id===modal.id)} close={close}/>:<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:40}}>
   {modal.kind==="customer"&&<CustomerForm state={state} setState={setState} id={modal.id} close={close}/>}
   {modal.kind==="brand"&&<BrandPicker state={state} setState={setState} close={close}/>}
@@ -291,6 +298,7 @@ function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
   {modal.kind==="expense"&&<ExpenseForm state={state} setState={setState} close={close}/>}
   {modal.kind==="mileage"&&<MileageForm state={state} setState={setState} close={close} prefill={modal.prefill}/>}
   {modal.kind==="job"&&<JobForm state={state} setState={setState} close={close}/>}
+  {modal.kind==="jobProgress"&&<JobProgressForm state={state} setState={setState} job={state.jobs.find(j=>j.id===modal.id)} close={close}/>}
   {modal.kind==="assistant"&&<AssistantForm state={state} setState={setState} close={close}/>}
   {modal.kind==="brandEdit"&&<BrandEdit state={state} setState={setState} id={modal.id} close={close}/>}
  </ScrollView>}</View></KeyboardAvoidingView></Modal>;
@@ -398,11 +406,13 @@ function DraftPreview({state,draft,close}){
 }
 
 function ExpenseForm({state,setState,close}){
- const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(state.jobs[0]?.id||""),[cat,setCat]=useState("Materials"),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null);
+ const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(""),[cat,setCat]=useState(""),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null);
+ const categoryChosen=useRef(false);
+ const changeVendor=value=>{setVendor(value);if(!categoryChosen.current)setCat(suggestCategory(value));};
  const pick=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setReceipt(await keepPhoto(r.assets[0].uri))};
- const save=()=>{if(!Number(net))return Alert.alert("Enter the expense amount");setState({...state,expenses:[...state.expenses,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,vendor:vendor||"Expense",jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]});close()};
- return <><Field label="Vendor / description" value={vendor} onChangeText={setVendor}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
- <Text style={s.label}>Category</Text><View style={styles.wrap}>{["Materials","Subcontractors","Fuel & auto","Tools & supplies","Travel","Insurance","Office & software","Other"].map(x=><Chip key={x} text={x} active={cat===x} onPress={()=>setCat(x)}/>)}</View>
+ const save=()=>{if(!vendor.trim()||!cat||!Number.isFinite(Number(net))||Number(net)<=0||[gst,pst].some(v=>v!==""&&(!Number.isFinite(Number(v))||Number(v)<0)))return Alert.alert("Check expense","Enter a supplier, category and valid amounts.");setState(current=>({...current,expenses:[...current.expenses,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,vendor:vendor.trim(),jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]}));close()};
+ return <><Field label="Vendor / description" value={vendor} onChangeText={changeVendor}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
+ <Text style={s.label}>Category</Text><View style={styles.wrap}>{EXPENSE_CATEGORIES.map(x=><Chip key={x} text={x} active={cat===x} onPress={()=>{categoryChosen.current=true;setCat(x)}}/>)}</View>
  <Field label="Net amount before tax" value={net} onChangeText={setNet} keyboardType="decimal-pad"/><View style={styles.two}><View style={{flex:1}}><Field label="GST paid" value={gst} onChangeText={setGst} keyboardType="decimal-pad"/></View><View style={{flex:1}}><Field label="PST paid" value={pst} onChangeText={setPst} keyboardType="decimal-pad"/></View></View>
  <Button title={receipt?"Receipt attached":"Attach receipt photo"} kind="soft" onPress={pick}/><View style={{height:10}}/><Button title="Save expense" onPress={save}/></>;
 }
@@ -417,6 +427,13 @@ function JobForm({state,setState,close}){
  const [name,setName]=useState(""),[customer,setCustomer]=useState(""),[brandId,setBrandId]=useState(state.activeBrandId),[taxProfile,setTaxProfile]=useState("GST");
  const save=()=>{if(!name||!customer)return Alert.alert("Enter a job and customer");const cid=String(Date.now())+"c",jid=String(Date.now())+"j";setState({...state,customers:[...state.customers,{id:cid,name:customer,email,phone,address,sourceContactId,notes:""}],jobs:[...state.jobs,{id:jid,customerId:cid,brandId,name,status:"active",taxProfile,site:"",notes:"",budget:0,startDate:today()}]});close()};
  return <><Field label="Job name" value={name} onChangeText={setName} placeholder="e.g. Smith deck"/><Button title="Import from phone contacts" kind="soft" onPress={importContact}/><Field label="Customer" value={customer} onChangeText={setCustomer}/><Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"/><Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/><Field label="Address" value={address} onChangeText={setAddress} multiline/><Text style={s.label}>Business</Text><View style={styles.wrap}>{state.brands.map(b=><Chip key={b.id} text={b.displayName} active={brandId===b.id} onPress={()=>setBrandId(b.id)}/>)}</View><Text style={s.label}>Tax profile</Text><View style={styles.wrap}>{["GST","GST_PST","EXEMPT"].map(x=><Chip key={x} text={x==="GST_PST"?"GST + PST":x} active={taxProfile===x} onPress={()=>setTaxProfile(x)}/>)}</View><Button title="Create job" onPress={save}/></>;
+}
+function JobProgressForm({state,setState,job,close}){
+ const [fields,setFields]=useState({status:job?.status||"active",nextAction:job?.nextAction||"",nextActionDate:job?.nextActionDate||"",scheduledDate:job?.scheduledDate||""});
+ const edit=(key,value)=>setFields(current=>({...current,[key]:value}));
+ if(!job)return <Small>Job not found.</Small>;
+ const save=()=>{try{validateJobProgress(job,fields);setState(current=>updateJobProgress(current,job.id,fields));close()}catch(error){Alert.alert("Check job details",String(error.message||error))}};
+ return <><H2>{job.name}</H2><Small>{state.brands.find(b=>b.id===job.brandId)?.displayName}</Small><Text style={s.label}>Stage</Text><View style={styles.wrap}>{JOB_STAGES.map(([key,label])=><Chip key={key} text={label} active={fields.status===key} onPress={()=>edit("status",key)}/>)}</View><Field label="Next action" value={fields.nextAction} onChangeText={v=>edit("nextAction",v)} placeholder="e.g. Confirm purchase order" multiline/><Field label="Follow-up date (YYYY-MM-DD)" value={fields.nextActionDate} onChangeText={v=>edit("nextActionDate",v)}/><Field label="Scheduled job date (YYYY-MM-DD)" value={fields.scheduledDate} onChangeText={v=>edit("scheduledDate",v)}/><Button title="Save job progress" onPress={save}/></>;
 }
 function AssistantForm({state,setState,close}){
  const [cmd,setCmd]=useState(""),[preview,setPreview]=useState(null);
