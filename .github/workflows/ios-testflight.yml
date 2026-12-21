@@ -2,19 +2,7 @@ name: Build and submit iOS to TestFlight
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - release/pre-invoice-upgrades
-    paths:
-      - 'App.js'
-      - 'app.json'
-      - 'eas.json'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'src/**'
-      - 'assets/**'
-      - 'scripts/**'
-      - '.github/workflows/ios-testflight.yml'
+
 
 concurrency:
   group: ios-testflight
@@ -34,14 +22,24 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Verify original Apple application identity
+        run: node scripts/verify-ios-release.cjs
+
       - name: Install dependencies
         run: npm ci
 
       - name: Apply requested mobile form upgrades
         run: node scripts/apply-mobile-form-upgrades.cjs
 
-      - name: Run data tests
-        run: node tests/data.test.mjs
+      - name: Run data and integration tests
+        run: |
+          node tests/data.test.mjs
+          node tests/drafts.test.mjs
+          node tests/assistant-drafts.test.mjs
+          node tests/supplier-expenses.test.mjs
+          node tests/sales-navigation.test.mjs
+          node tests/invoice-links.test.mjs
+          node tests/business-integration.test.mjs
 
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
@@ -51,9 +49,6 @@ jobs:
 
       - name: Verify Expo authentication
         run: eas whoami
-
-      - name: Link or create EAS project
-        run: eas init --account jforsythents-team --non-interactive
 
       - name: Build and submit to TestFlight
         run: eas build --platform ios --profile production --non-interactive --auto-submit
