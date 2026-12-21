@@ -1,0 +1,27 @@
+name: Layout verification (no release)
+on:
+  push:
+    branches: [feature/simplified-sales-layout]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tests/data.test.mjs && node tests/sales-navigation.test.mjs && node tests/invoice-links.test.mjs
+      - run: npx expo export --platform web --output-dir dist-web
+      - run: npx playwright install chromium --with-deps
+      - run: node tests/ui.smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-layout-review
+          path: dist-web/*.png
+          if-no-files-found: ignore

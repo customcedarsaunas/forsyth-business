@@ -3,7 +3,7 @@ import {AppState} from 'react-native';
 import {cloud,authenticatedUser} from '../lib/cloud';
 import {mergeAssistantDraftsResult} from '../lib/assistantDrafts';
 import {Small} from './ui';
-export function DraftSync({setState}){
+export function DraftSync({setState,visible=true}){
  const [status,setStatus]=useState('Sign in under More to receive assistant drafts.');
  const owner=useRef(null),inFlight=useRef(false),alive=useRef(true);
  useEffect(()=>{
@@ -33,5 +33,6 @@ export function DraftSync({setState}){
   const interval=setInterval(sync,30000);
   return()=>{alive.current=false;owner.current=null;clearTimeout(timer);clearInterval(interval);subscription.unsubscribe();foreground.remove()};
  },[setState]);
- return <Small style={{paddingHorizontal:20,paddingVertical:6}}>{status}</Small>;
+ return visible?<Small style={{paddingHorizontal:20,paddingVertical:6}}>{status}</Small>:null;
 }
+
