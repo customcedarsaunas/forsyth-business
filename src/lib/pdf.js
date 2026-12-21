@@ -1,3 +1,5 @@
+import {Platform} from "react-native";
+import {browserPdfBase64,downloadBrowserPdf} from "./browserPdf";
 import {Asset} from "expo-asset";
 import {photoData} from "./photos";
 import * as Print from "expo-print";
@@ -32,23 +34,26 @@ export function documentHtml(state, doc){
   ${(doc.photos||[]).map(uri=>`<div style="page-break-inside:avoid;margin-top:20px"><img src="${esc(uri)}" style="max-width:100%;max-height:500px;object-fit:contain"/></div>`).join("")}
   </body></html>`;
 }
-async function printHtml(state,doc){
+async function preparePrintable(state,doc){
  const brand=state.brands.find(b=>b.id===doc.brandId);let logoUri=brand.logoUri;
  if(!logoUri){const asset=Asset.fromModule(brand.id==="sauna"?require("../../assets/sauna.png"):require("../../assets/jfe.png"));await asset.downloadAsync();logoUri=asset.localUri||asset.uri;}
  const prepared={...state,brands:state.brands.map(b=>b.id===brand.id?{...b,logoUri:null}:b)};
  prepared.brands.find(b=>b.id===brand.id).logoUri=await photoData(logoUri);
- const photos=await Promise.all((doc.photos||[]).map(photoData));return documentHtml(prepared,{...doc,photos});
+ const photos=await Promise.all((doc.photos||[]).map(photoData));return {state:prepared,doc:{...doc,photos}};
 }
+async function printHtml(state,doc){const prepared=await preparePrintable(state,doc);return documentHtml(prepared.state,prepared.doc)}
 export async function shareDocument(state, doc){
+  if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}
   const {uri}=await Print.printToFileAsync({html:await printHtml(state,doc)});
   if(await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri,{mimeType:"application/pdf",dialogTitle:`Share ${doc.number}`});
   return uri;
 }
 
-export async function previewDocument(state,doc){await Print.printAsync({html:await printHtml(state,doc)});}
+export async function previewDocument(state,doc){if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}await Print.printAsync({html:await printHtml(state,doc)});}
 
 
 export async function invoicePDFBase64(state,doc){
+ if(Platform.OS==="web"){const p=await preparePrintable(state,doc);const pdf=await browserPdfBase64(p.state,p.doc);if(pdf.length>4*1024*1024)throw new Error("PDF exceeds the 3 MB limit. Reduce attached photos.");return pdf}
  const result=await Print.printToFileAsync({html:await printHtml(state,doc),base64:true});
  if(!result.base64)throw new Error("Unable to generate PDF on this device.");
  if(result.base64.length>4*1024*1024)throw new Error("PDF exceeds the 3 MB limit. Reduce the size of attached photos.");

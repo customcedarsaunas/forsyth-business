@@ -1,5 +1,6 @@
+import {AppAlert as Alert} from "../lib/alerts";
 import React,{useState} from 'react';
-import {Alert,Platform,View} from 'react-native';
+import {Platform,View} from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 import {File,Paths} from 'expo-file-system';

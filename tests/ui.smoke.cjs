@@ -31,7 +31,12 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByRole('button',{name:/Invoice INV-0001 Test Client/}).click();
   await page.getByText('Invoice link tracking',{exact:true}).waitFor();
   await page.getByText('Sign in to your cloud account under More to create and track invoice links.',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'PDF / Share',exact:true}).waitFor();
+  const downloadPromise=page.waitForEvent('download',{timeout:20000});
+  await page.getByRole('button',{name:'PDF / Share',exact:true}).click();
+  const receipt=await downloadPromise;await receipt.saveAs('dist-web/test-invoice.pdf');
+  const pdf=fs.readFileSync('dist-web/test-invoice.pdf');assert.equal(pdf.subarray(0,8).toString(),'%PDF-1.4');assert.ok(pdf.length>10000);assert.equal(receipt.suggestedFilename(),'INV-0001.pdf');fs.unlinkSync('dist-web/test-invoice.pdf');
+  await page.getByLabel('Payment received',{exact:true}).fill('9999');
+  const dialogPromise=page.waitForEvent('dialog');const click=page.getByRole('button',{name:'Record payment',exact:true}).click();const dialog=await dialogPromise;assert.match(dialog.message(),/Check payment/);await dialog.accept();await click;
   await page.getByLabel('Payment received',{exact:true}).fill('50');
   await page.getByRole('button',{name:'Record payment',exact:true}).click();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsyth-business-v2')||'{}').documents?.[0]?.payments?.[0]?.amount===50);

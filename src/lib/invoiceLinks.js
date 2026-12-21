@@ -14,7 +14,6 @@ async function invokeFor(owner,body){
  return json.link;
 }
 export async function createInvoiceLink(state,doc,owner){
- if(Platform.OS==='web')throw new Error('Create a tracked PDF link from the iPhone app.');
  if(doc.type!=='invoice'||doc.status==='void')throw new Error('Choose a valid invoice.');
  const pdf=await invoicePDFBase64(state,doc);
  return invokeFor(owner,{action:'create',documentId:doc.id,brandId:doc.brandId,pdf});
@@ -22,7 +21,13 @@ export async function createInvoiceLink(state,doc,owner){
 export async function revokeInvoiceLink(owner,id){return invokeFor(owner,{action:'revoke',id})}
 export async function shareInvoiceLink(doc,link){
  if(!UUID.test(link.id)||link.revoked_at||Date.parse(link.expires_at)<=Date.now())throw new Error('This link has expired or been revoked.');
- await Share.share({message:'Invoice '+doc.number+'\n'+LINK_URL+'?token='+encodeURIComponent(link.id)+'\nThis link records when the invoice is accessed.'});
+ const url=LINK_URL+'?token='+encodeURIComponent(link.id),message='Invoice '+doc.number+'\n'+url+'\nThis link records when the invoice is accessed.';
+ if(Platform.OS==='web'){
+  if(navigator.share&&navigator.userActivation?.isActive){try{await navigator.share({text:'Invoice '+doc.number+' — this link records when accessed.',url});return}catch(e){if(e?.name==='AbortError')return}}
+  if(navigator.clipboard){try{await navigator.clipboard.writeText(message);return}catch{}}
+  throw new Error('Link created. Tap Share existing link, or copy the visible link.');
+ }
+ await Share.share({message});
 }
 // Read status on the signed-in owner's account only, scoped to the active business.
 // No link tokens are written into local backups or document records.
