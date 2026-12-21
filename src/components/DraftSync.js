@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {AppState} from 'react-native';
 import {cloud,authenticatedUser} from '../lib/cloud';
 import {mergeAssistantDraftsResult} from '../lib/assistantDrafts';
+import {mergeBusinessProfileDefaults} from '../lib/businessProfiles';
 import {fetchDraftPages,deliveryStatus} from '../lib/draftDelivery';
 import {Small} from './ui';
 export function DraftSync({state,setState,visible=true}){
@@ -20,6 +21,15 @@ export function DraftSync({state,setState,visible=true}){
    const isCurrent=()=>alive.current&&owner.current===expected&&generation.current===version;
    try{
     const user=await authenticatedUser();if(!isCurrent()||user.id!==expected)return;
+    // This is an owner-scoped read only. The private business table is protected by RLS.
+    try{
+     const {data:profiles,error:profileError}=await cloud.from('businesses').select('user_id,name,phone,address,tax_number,email').eq('user_id',expected);
+     if(!profileError&&isCurrent()){
+      const session=await cloud.auth.getSession();
+      if(isCurrent()&&session.data.session?.user.id===expected)setState(current=>isCurrent()?mergeBusinessProfileDefaults(current,profiles,expected):current);
+     }
+    }catch(_profileError){/* no profile import must not block invoice draft delivery */}
+    if(!isCurrent())return;
     const rows=await fetchDraftPages(async(from,to)=>{
      const {data,error}=await cloud.from('assistant_drafts').select('id,user_id,payload,created_at').eq('user_id',expected).order('created_at',{ascending:true}).order('id',{ascending:true}).range(from,to);
      if(error)throw error;return data||[];

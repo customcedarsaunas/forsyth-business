@@ -1,5 +1,5 @@
 import {documentTotals,money} from './calc';
-import {customerFacingBrand,paymentPresentation} from './documentPresentation';
+import {customerFacingBrand,issuerContactLines,paymentPresentation} from './documentPresentation';
 // The browser renders the same invoice fields to high-resolution letter pages.
 // This image-based PDF avoids native-only printing APIs and preserves Unicode text.
 const enc=new TextEncoder();
@@ -67,9 +67,8 @@ export async function renderBrowserPdf(state,doc){
   ensure(h+8);ctx.drawImage(img,M,y,w,h);y+=h+8;
  };
  start();await image(brand.logoUri,116,72);
- paragraph(brand.displayName,{size:17,bold:true});paragraph([brand.email,brand.phone,brand.website].filter(Boolean).join(' · '),{size:10});
- if(brand.gstNumber||brand.pstNumber)paragraph([brand.gstNumber?'GST/HST: '+brand.gstNumber:'',brand.pstNumber?'PST: '+brand.pstNumber:''].filter(Boolean).join(' · '),{size:10});
- y+=6;paragraph(type,{size:24,bold:true});paragraph(doc.number+' · '+doc.date,{bold:true});if(doc.dueDate)paragraph(payment.dueDateLabel+': '+doc.dueDate);y+=8;
+ paragraph(brand.displayName,{size:17,bold:true});for(const line of issuerContactLines(brand))paragraph(line,{size:10,gap:1});
+ y+=6;paragraph(type,{size:24,bold:true});paragraph(doc.number+' · '+doc.date,{bold:true});if(doc.dueDate)paragraph(payment.dueDateLabel+': '+doc.dueDate);if(doc.purchaseOrder)paragraph('PO: '+doc.purchaseOrder);y+=8;
  paragraph('Bill to',{bold:true});for(const v of [customer?.name,customer?.email,customer?.phone,customer?.address])paragraph(v);
  for(const c of (doc.contacts||[]))paragraph([c.name,c.role,c.email].filter(Boolean).join(' · '));
  y+=10;paragraph(doc.title,{size:15,bold:true});paragraph(doc.notes);y+=6;ensure(25);rule();

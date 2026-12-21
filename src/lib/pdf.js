@@ -5,7 +5,7 @@ import {photoData} from "./photos";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import {documentTotals, money} from "./calc";
-import {customerFacingBrand,paymentPresentation} from "./documentPresentation";
+import {customerFacingBrand,issuerContactLines,paymentPresentation} from "./documentPresentation";
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const typeLabel=t=>({invoice:"INVOICE",estimate:"ESTIMATE",change_order:"CHANGE ORDER"}[t]||t.toUpperCase());
@@ -19,14 +19,14 @@ export function documentHtml(state, doc){
   const logo=brand.logoUri ? `<img class="logo" src="${esc(brand.logoUri)}"/>` : "";
   return `<!doctype html><html><head><meta charset="utf-8"><style>
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17202a;padding:34px;font-size:12px}
-  h1{font-size:30px;margin:0}.top{display:flex;justify-content:space-between;gap:30px}.muted{color:#65717d}
+  h1{font-size:30px;margin:0}.top{display:flex;justify-content:space-between;gap:30px}.top>div{min-width:0;overflow-wrap:anywhere}.top>div:last-child{flex-shrink:0;max-width:42%}.muted{color:#65717d}
   .logo{max-width:180px;max-height:90px;object-fit:contain}.brand{font-size:20px;font-weight:800}.box{margin-top:26px}
   table{width:100%;border-collapse:collapse;margin-top:22px}th,td{padding:9px;border-bottom:1px solid #dfe4e8;text-align:left}th{font-size:10px;color:#65717d}
   .totals{width:290px;margin-left:auto;margin-top:22px}.totals div{display:flex;justify-content:space-between;padding:5px 0}.grand{font-size:18px;font-weight:800;border-top:2px solid #17202a;margin-top:6px;padding-top:9px!important}
   .schedule div{display:flex;justify-content:space-between;gap:10px;padding:5px 0}.footer{margin-top:32px;padding-top:14px;border-top:1px solid #dfe4e8;white-space:pre-line}.small{font-size:10px}
   </style></head><body>
-  <div class="top"><div>${logo}<div class="brand">${esc(brand.displayName)}</div>${[brand.email,brand.phone,brand.website].filter(Boolean).map(v=>`<div>${esc(v)}</div>`).join("")}${brand.gstNumber||brand.pstNumber?`<div class="small">${[brand.gstNumber?"GST/HST: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map(esc).join(" · ")}</div>`:""}</div>
-  <div><h1>${typeLabel(doc.type)}</h1><div><strong>${esc(doc.number)}</strong></div><div class="muted">${esc(doc.date)}</div>${doc.dueDate?`<div>${esc(payment.dueDateLabel)}: ${esc(doc.dueDate)}</div>`:""}</div></div>
+  <div class="top"><div>${logo}<div class="brand">${esc(brand.displayName)}</div>${issuerContactLines(brand).map(v=>`<div class="small">${esc(v)}</div>`).join("")}</div>
+  <div><h1>${typeLabel(doc.type)}</h1><div><strong>${esc(doc.number)}</strong></div><div class="muted">${esc(doc.date)}</div>${doc.dueDate?`<div>${esc(payment.dueDateLabel)}: ${esc(doc.dueDate)}</div>`:""}${doc.purchaseOrder?`<div>PO: ${esc(doc.purchaseOrder)}</div>`:""}</div></div>
   <div class="box"><strong>Bill to</strong><div>${esc(customer?.name||"")}</div><div>${esc(customer?.email||"")}</div><div>${esc(customer?.phone||"")}</div><div>${esc(customer?.address||"")}</div>${(doc.contacts||[]).map(c=>`<div>${esc(c.name)}${c.role?` · ${esc(c.role)}`:""}${c.email?` · ${esc(c.email)}`:""}</div>`).join("")}</div>
   <div class="box"><strong>${esc(doc.title||"")}</strong>${doc.notes?`<div class="muted">${esc(doc.notes)}</div>`:""}</div>
   <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th><th>Tax</th></tr></thead><tbody>${rows}</tbody></table>

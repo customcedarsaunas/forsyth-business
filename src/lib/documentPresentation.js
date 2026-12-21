@@ -8,6 +8,12 @@ export function customerFacingBrand(brand){
  return {...brand,website:domain==="customcedarsaunas.com"?"":website,
   email:!email||/@customcedarsaunas\.com$/i.test(email)?"jforsyth.ent@gmail.com":email};
 }
+// All customer-facing document surfaces use the same optional issuer details.
+export function issuerContactLines(brand={}){
+ const clean=v=>typeof v==='string'?v.trim():'';
+ const legal=clean(brand.legalName),display=clean(brand.displayName);
+ return [legal&&legal!==display?legal:'',...clean(brand.address).split(/\r?\n/),clean(brand.phone),clean(brand.email),clean(brand.website),clean(brand.gstNumber)?'GST/HST: '+clean(brand.gstNumber):'',clean(brand.pstNumber)?'PST: '+clean(brand.pstNumber):''].filter(Boolean);
+}
 export function paymentPercent(value){
  const number=Number(value);
  return Number.isFinite(number)?number.toLocaleString("en-CA",{maximumFractionDigits:2,minimumFractionDigits:0,useGrouping:false})+"%":"";
