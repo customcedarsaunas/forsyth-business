@@ -5,12 +5,13 @@ import {photoData} from "./photos";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import {documentTotals, money} from "./calc";
+import {customerFacingBrand,paymentPercent,paymentStages,depositAmount} from "./documentPresentation";
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const typeLabel=t=>({invoice:"INVOICE",estimate:"ESTIMATE",change_order:"CHANGE ORDER"}[t]||t.toUpperCase());
 
 export function documentHtml(state, doc){
-  const brand=state.brands.find(b=>b.id===doc.brandId);
+  const brand=customerFacingBrand(state.brands.find(b=>b.id===doc.brandId));
   const job=state.jobs.find(j=>j.id===doc.jobId);
   const customer=doc.billTo||state.customers.find(c=>c.id===job?.customerId);
   const t=documentTotals(doc,state.settings);
@@ -24,13 +25,13 @@ export function documentHtml(state, doc){
   .totals{width:290px;margin-left:auto;margin-top:22px}.totals div{display:flex;justify-content:space-between;padding:5px 0}.grand{font-size:18px;font-weight:800;border-top:2px solid #17202a;margin-top:6px;padding-top:9px!important}
   .footer{margin-top:32px;padding-top:14px;border-top:1px solid #dfe4e8;white-space:pre-line}.small{font-size:10px}
   </style></head><body>
-  <div class="top"><div>${logo}<div class="brand">${esc(brand.displayName)}</div><div>${esc(brand.email)} · ${esc(brand.phone)}</div><div>${esc(brand.website)}</div><div class="small">GST/HST: ${esc(brand.gstNumber||"")}${brand.pstNumber?` · PST: ${esc(brand.pstNumber)}`:""}</div></div>
+  <div class="top"><div>${logo}<div class="brand">${esc(brand.displayName)}</div>${[brand.email,brand.phone,brand.website].filter(Boolean).map(v=>`<div>${esc(v)}</div>`).join("")}${brand.gstNumber||brand.pstNumber?`<div class="small">${[brand.gstNumber?"GST/HST: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map(esc).join(" · ")}</div>`:""}</div>
   <div><h1>${typeLabel(doc.type)}</h1><div><strong>${esc(doc.number)}</strong></div><div class="muted">${esc(doc.date)}</div>${doc.dueDate?`<div>Due: ${esc(doc.dueDate)}</div>`:""}</div></div>
   <div class="box"><strong>Bill to</strong><div>${esc(customer?.name||"")}</div><div>${esc(customer?.email||"")}</div><div>${esc(customer?.phone||"")}</div><div>${esc(customer?.address||"")}</div>${(doc.contacts||[]).map(c=>`<div>${esc(c.name)}${c.role?` · ${esc(c.role)}`:""}${c.email?` · ${esc(c.email)}`:""}</div>`).join("")}</div>
   <div class="box"><strong>${esc(doc.title||"")}</strong>${doc.notes?`<div class="muted">${esc(doc.notes)}</div>`:""}</div>
   <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th><th>Tax</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="totals"><div><span>Subtotal</span><strong>${money(t.subtotal)}</strong></div><div><span>GST</span><span>${money(t.gst)}</span></div><div><span>PST</span><span>${money(t.pst)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>${doc.type==="invoice"?`<div><span>Paid</span><span>${money(t.paid)}</span></div><div><span>Total remaining</span><strong>${money(t.balance)}</strong></div><div><span>Payment ${t.stage} due now</span><strong>${money(t.dueNow)}</strong></div>`:""}</div>
-  ${doc.taxExemptNumber?`<div class="box">Tax exemption reference: ${esc(doc.taxExemptNumber)}</div>`:""}${t.lateFee?`<div>Late fee: ${money(t.lateFee)}</div>`:""}<div class="footer"><strong>Payment terms</strong><br>${doc.paymentPlan?.length?`Payment stages: ${esc(doc.paymentPlan.map(p=>p+"%").join(" / "))}<br>`:""}${doc.depositPct?`Deposit requested: ${esc(doc.depositPct)}<br>`:""}${esc(brand.defaultPaymentTerms||"")}<br><br><strong>Payment instructions</strong><br>${esc(doc.paymentInstructions??brand.defaultPaymentInstructions??"")}</div>
+  ${doc.taxExemptNumber?`<div class="box">Tax exemption reference: ${esc(doc.taxExemptNumber)}</div>`:""}${t.lateFee?`<div>Late fee: ${money(t.lateFee)}</div>`:""}<div class="footer"><strong>Payment terms</strong><br>${doc.paymentPlan?.length?`Payment stages: ${esc(paymentStages(doc,t.total).map(p=>p.percent+" ("+money(p.amount)+")").join(" / "))}<br>`:""}${doc.depositPct?`Deposit requested: ${esc(paymentPercent(doc.depositPct))} (${money(depositAmount(doc,t.total))})<br>`:""}${esc(brand.defaultPaymentTerms||"")}<br><br><strong>Payment instructions</strong><br>${esc(doc.paymentInstructions??brand.defaultPaymentInstructions??"")}</div>
   ${(doc.photos||[]).map(uri=>`<div style="page-break-inside:avoid;margin-top:20px"><img src="${esc(uri)}" style="max-width:100%;max-height:500px;object-fit:contain"/></div>`).join("")}
   </body></html>`;
 }
@@ -49,7 +50,7 @@ export async function shareDocument(state, doc){
   return uri;
 }
 
-export async function previewDocument(state,doc){if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}await Print.printAsync({html:await printHtml(state,doc)});}
+export async function printDocument(state,doc){if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}await Print.printAsync({html:await printHtml(state,doc)});}
 
 
 export async function invoicePDFBase64(state,doc){

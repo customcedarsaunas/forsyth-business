@@ -13,7 +13,8 @@ import * as ImagePicker from "expo-image-picker";
 import {loadState,saveState,resetState} from "./src/lib/store";
 import {money,nextDocumentNumber,documentTotals,jobSummary,yearSummary,round2} from "./src/lib/calc";
 import {keepPhoto} from "./src/lib/photos";
-import {shareDocument,previewDocument} from "./src/lib/pdf";
+import {shareDocument,printDocument} from "./src/lib/pdf";
+import {customerFacingBrand,paymentPercent,paymentStages,depositAmount} from "./src/lib/documentPresentation";
 import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate,openIssuedInvoiceBalance} from "./src/lib/salesNavigation";
 import {LINK_URL,useInvoiceLinks,createInvoiceLink,revokeInvoiceLink,shareInvoiceLink} from "./src/lib/invoiceLinks";
 import {linkState,latestInvoiceLinks,openedDateTime} from "./src/lib/invoiceLinkStatus";
@@ -74,7 +75,7 @@ export default function App(){
       {tab==="Backup"&&<BackupPanel state={state} setState={setState} cloudBusy={cloudIsBusy}/>}
       {tab==="More"&&<More state={state} setState={setState} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} cloudBusy={cloudIsBusy}/>}
     </ScrollView>}
-    <View style={styles.nav}>{TABS.map(x=><TouchableOpacity accessibilityRole="tab" accessibilityLabel={x} accessibilityState={{selected:activeTab(tab)===x}} key={x} style={[styles.navCell,(activeTab(tab)===x)&&styles.navActive]} onPress={()=>setTab(x)}><Text style={[styles.navIcon,(activeTab(tab)===x)&&styles.navOn]}>{NAV_ICONS[x]}</Text><Text style={[styles.navText,(activeTab(tab)===x)&&styles.navOn]}>{x}</Text></TouchableOpacity>)}</View>
+    <View style={styles.nav}>{TABS.map(x=><TouchableOpacity accessibilityRole="tab" accessibilityLabel={x} accessibilityState={{selected:activeTab(tab)===x}} key={x} style={[styles.navCell,(activeTab(tab)===x)&&styles.navActive]} onPress={()=>setTab(x)}><Text style={[styles.navIcon,(activeTab(tab)===x)&&styles.navOn]}>{NAV_ICONS[x]}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.navText,(activeTab(tab)===x)&&styles.navOn]}>{x==="Bookkeeping"?"Books":x}</Text></TouchableOpacity>)}</View>
     {modal&&<ModalRouter key={modal.kind+":"+(modal.id||modal.type||"")} state={state} setState={setState} invoiceLinks={invoiceLinks} modal={modal} setModal={setModal} close={()=>setModal(null)}/>}
     </>}
 
@@ -187,10 +188,11 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
   <View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{labelType(d.type)} {d.number}</Text><Small>{name} · {job?.name}</Small></View><Pill text={documentStatus(d,t)} tone={statusTone}/></View>
   <Text style={styles.bigMoney}>{money(t.total)}</Text><Small>Subtotal {money(t.subtotal)} · GST {money(t.gst)} · PST {money(t.pst)}</Small>
   {d.type==="invoice"&&<Small>Paid {money(t.paid)} · Balance {money(t.balance)} · Due now {money(t.dueNow)}{t.lateFee>0?` · Late fee ${money(t.lateFee)}`:""}</Small>}
+  <View style={{gap:8,marginVertical:14}}><Button title="Preview" onPress={()=>setModal({kind:"documentPreview",id:d.id})}/><View style={styles.two}><View style={{flex:1}}><Button title="Edit" kind="soft" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/></View><View style={{flex:1}}><Button title="PDF / Share" kind="soft" onPress={doShare}/></View></View></View>
   {d.type==="invoice"&&d.status!=="void"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Button title="Record payment" kind="soft" onPress={recordPayment}/></>}
   {d.type==="invoice"&&!!d.payments?.length&&<><H2>Payment history</H2>{d.payments.map((p,index)=><Row key={p.id||index} label={displayDate(p.date)||"Date not recorded"} value={money(p.amount)}/>)}</>}
   {d.type==="invoice"&&<InvoiceLinkPanel state={state} doc={d} links={invoiceLinks}/>}
-  <View style={{gap:8,marginTop:14}}><Button title="Edit" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/><Button title="PDF / Share" kind="soft" onPress={doShare}/><Button title="Preview" kind="soft" onPress={()=>previewDocument(state,d).catch(e=>Alert.alert("Preview",String(e.message||e)))}/></View><View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/>{d.status==="draft"&&<Button title="Mark sent" small onPress={markSent}/>}
+  <View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/>{d.status==="draft"&&<Button title="Mark sent" small onPress={markSent}/>}
    {d.type==="estimate"&&d.status==="sent"&&<Button title="Accept" small onPress={accept}/>}
    {d.type==="estimate"&&d.status==="accepted"&&!d.convertedTo&&<Button title="Make invoice" small onPress={invoiceFromEstimate}/>}</View>
  </Card>
@@ -290,11 +292,12 @@ function CloudPanel({state,setState,cloudStatus,cloudBusy}){
 }
 
 function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
- const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",expense:"Add expense",mileage:"Log mileage",job:"New job",jobProgress:"Update job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
+ const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",documentPreview:"Preview",expense:"Add expense",mileage:"Log mileage",job:"New job",jobProgress:"Update job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
  return <Modal transparent animationType="slide" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.back}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{padding:10}}><Text style={{fontWeight:"800",color:C.ink}}>Close</Text></TouchableOpacity></View>{modal.kind==="doc"?<DocForm state={state} setState={setState} type={modal.type} existing={state.documents.find(d=>d.id===modal.id)} close={close}/>:<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:40}}>
   {modal.kind==="customer"&&<CustomerForm state={state} setState={setState} id={modal.id} close={close}/>}
   {modal.kind==="brand"&&<BrandPicker state={state} setState={setState} close={close}/>}
   {modal.kind==="document"&&state.documents.some(d=>d.id===modal.id)&&<DocumentCard invoiceLinks={invoiceLinks} d={state.documents.find(d=>d.id===modal.id)} state={state} setState={setState} setModal={setModal} close={close}/>}
+  {modal.kind==="documentPreview"&&state.documents.some(d=>d.id===modal.id)&&<DraftPreview state={state} draft={state.documents.find(d=>d.id===modal.id)} close={()=>setModal({kind:"document",id:modal.id})} saved/>}
   {modal.kind==="expense"&&<ExpenseForm state={state} setState={setState} close={close}/>}
   {modal.kind==="mileage"&&<MileageForm state={state} setState={setState} close={close} prefill={modal.prefill}/>}
   {modal.kind==="job"&&<JobForm state={state} setState={setState} close={close}/>}
@@ -380,28 +383,34 @@ function DocForm({state,setState,type,close,existing}){
 
 }
 
-function DraftPreview({state,draft,close}){
- const brand=state.brands.find(b=>b.id===draft.brandId),t=documentTotals(draft,state.settings);
+function DraftPreview({state,draft,close,saved=false}){
+ const brand=customerFacingBrand(state.brands.find(b=>b.id===draft.brandId)),t=documentTotals(draft,state.settings);
+ const job=state.jobs.find(j=>j.id===draft.jobId),customer=draft.billTo||state.customers.find(c=>c.id===job?.customerId)||{};
+ const stageRows=paymentStages(draft,t.total);
+ const [busy,setBusy]=useState(false);
+ const perform=async action=>{setBusy(true);try{await action(state,draft)}catch(error){Alert.alert("PDF",String(error.message||error))}finally{setBusy(false)}};
  return <>
-  <Button title="Back to editor" kind="soft" onPress={close}/>
+  <Button title={saved?"Back to document":"Back to editor"} kind="soft" onPress={close}/>
+  {saved&&<View style={[styles.two,{marginTop:10}]}><View style={{flex:1}}><Button title="PDF / Share" disabled={busy} onPress={()=>perform(shareDocument)}/></View><View style={{flex:1}}><Button title="Print" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/></View></View>}
   <Card style={{marginTop:14,padding:18}}>
    <Image source={brandLogo(brand)} style={styles.previewLogo} resizeMode="contain"/>
-   <Text style={styles.cardTitle}>{brand.displayName}</Text><Small>{brand.email}</Small>
+   <Text style={styles.cardTitle}>{brand.displayName}</Text>
+   {[brand.email,brand.phone,brand.website,brand.gstNumber?"GST/HST: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}
    <H1>{labelType(draft.type)}</H1><Small>{draft.number} · {draft.date}{draft.dueDate?" · Due "+draft.dueDate:""}</Small>
-   <H2>Bill to</H2><Text style={styles.cardTitle}>{draft.billTo.name||"Client not entered"}</Text><Small>{draft.billTo.email}</Small><Small>{draft.billTo.phone}</Small><Small>{draft.billTo.address}</Small>{draft.contacts.map((contact,index)=><Small key={index}>{[contact.name,contact.role,contact.email].filter(Boolean).join(" · ")}</Small>)}
+   <H2>Bill to</H2><Text style={styles.cardTitle}>{customer.name||"Client not entered"}</Text>{[customer.email,customer.phone,customer.address].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}{(draft.contacts||[]).map((contact,index)=><Small key={index}>{[contact.name,contact.role,contact.email].filter(Boolean).join(" · ")}</Small>)}
    <H2>{draft.title||"Items"}</H2>
-   {draft.items.map((item,index)=><View key={item.id||index} style={styles.previewLine}><View style={{flex:1}}><Text style={styles.cardTitle}>{item.description||"Item"}</Text><Small>{item.qty} {item.unit} × {money(item.unitPrice)}</Small>{!!item.notes&&<Small>{item.notes}</Small>}</View><Text style={styles.rowAmount}>{money(item.qty*item.unitPrice)}</Text></View>)}
+   {!!draft.notes&&<Small>{draft.notes}</Small>}
+   {(draft.items||[]).map((item,index)=><View key={item.id||index} style={styles.previewLine}><View style={{flex:1,minWidth:0}}><Text style={styles.cardTitle}>{item.description||"Item"}</Text><Small>{item.qty} {item.unit} × {money(item.unitPrice)} · {item.taxCode||"EXEMPT"}</Small>{!!item.notes&&<Small>{item.notes}</Small>}</View><Text style={styles.rowAmount}>{money(item.qty*item.unitPrice)}</Text></View>)}
    <Row label="Subtotal" value={money(t.subtotal)}/><Row label="GST" value={money(t.gst)}/><Row label="PST" value={money(t.pst)}/><Row label="Total" value={money(t.total)} bold/>
-   {draft.type==="invoice"&&<><Row label="Paid" value={money(t.paid)}/><Row label="Balance" value={money(t.balance)} bold/><Row label="Due now" value={money(t.dueNow)}/>{t.lateFee>0&&<Row label="Late fee" value={money(t.lateFee)}/>}</>}
-   {!!draft.notes&&<><H2>Notes</H2><Small>{draft.notes}</Small></>}
-   {!!draft.paymentPlan?.length&&<><H2>Payment plan</H2><Small>{draft.paymentPlan.join("% / ")}%</Small></>}
-   {!!draft.depositPct&&<Small>Deposit requested: {draft.depositPct}%</Small>}
+   {draft.type==="invoice"&&<><Row label="Paid" value={money(t.paid)}/><Row label="Total remaining" value={money(t.balance)} bold/><Row label={"Payment "+t.stage+" due now"} value={money(t.dueNow)}/>{t.lateFee>0&&<Row label="Late fee" value={money(t.lateFee)}/>}</>}
    {!!draft.taxExemptNumber&&<Small>Tax exemption reference: {draft.taxExemptNumber}</Small>}
+   <H2>Payment terms</H2>
+   {stageRows.map((stage,index)=><Row key={index} label={"Payment "+(index+1)+" · "+stage.percent} value={money(stage.amount)}/>)}
+   {!!draft.depositPct&&<Row label={"Deposit requested · "+paymentPercent(draft.depositPct)} value={money(depositAmount(draft,t.total))}/>}
    {!!brand.defaultPaymentTerms&&<Small style={{marginTop:10}}>{brand.defaultPaymentTerms}</Small>}
-   {!!draft.paymentInstructions&&<Small style={{marginTop:10}}>{draft.paymentInstructions}</Small>}
-   {draft.photos.map((uri,index)=><Image key={index} source={{uri}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>)}
+   {!!(draft.paymentInstructions??brand.defaultPaymentInstructions)&&<><H2>Payment instructions</H2><Small>{draft.paymentInstructions??brand.defaultPaymentInstructions}</Small></>}
+   {(draft.photos||[]).map((uri,index)=><Image key={index} source={{uri}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>)}
   </Card>
-  <Button title="Open PDF preview" onPress={()=>previewDocument(state,draft).catch(error=>Alert.alert("Preview",String(error.message||error)))}/>
  </>;
 }
 
@@ -456,7 +465,7 @@ function CustomerForm({state,setState,id,close}){
 }
 
 function BrandEdit({state,setState,id,close}){
- const orig=state.brands.find(b=>b.id===id),[b,setB]=useState({...orig});
+ const orig=customerFacingBrand(state.brands.find(b=>b.id===id)),[b,setB]=useState({...orig});
  const pickLogo=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:1});if(!r.canceled)setB({...b,logoUri:await keepPhoto(r.assets[0].uri)})};
  const save=()=>{setState({...state,brands:state.brands.map(x=>x.id===id?b:x)});close()};
  return <><Field label="Customer-facing name" value={b.displayName} onChangeText={v=>setB({...b,displayName:v})}/><Field label="Legal name" value={b.legalName} onChangeText={v=>setB({...b,legalName:v})}/><Field label="Email" value={b.email} onChangeText={v=>setB({...b,email:v})}/><Field label="Phone" value={b.phone} onChangeText={v=>setB({...b,phone:v})}/><Field label="Website" value={b.website} onChangeText={v=>setB({...b,website:v})}/><Field label="GST/HST registration" value={b.gstNumber} onChangeText={v=>setB({...b,gstNumber:v})}/><Field label="PST registration" value={b.pstNumber} onChangeText={v=>setB({...b,pstNumber:v})}/><Field label="Default warranty / message" value={b.defaultMessage||""} multiline onChangeText={v=>setB({...b,defaultMessage:v})}/><Field label="Payment terms" multiline value={b.defaultPaymentTerms} onChangeText={v=>setB({...b,defaultPaymentTerms:v})}/><Field label="Payment instructions" multiline value={b.defaultPaymentInstructions} onChangeText={v=>setB({...b,defaultPaymentInstructions:v})}/><Button title={b.logoUri?"Change exact logo":"Choose exact logo file"} kind="soft" onPress={pickLogo}/><View style={{height:10}}/><Button title="Save business profile" onPress={save}/></>;
@@ -478,7 +487,7 @@ const styles=StyleSheet.create({
  cardTitle:{fontSize:16,fontWeight:"900",color:C.ink},bigMoney:{fontSize:26,fontWeight:"900",marginTop:12,marginBottom:3},space:{flexDirection:"row",justifyContent:"space-between",alignItems:"flex-start",gap:10},three:{flexDirection:"row",gap:8,marginTop:14},
  titleRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"flex-start",gap:10},inlineButtons:{flexDirection:"row",flexWrap:"wrap",gap:7,marginTop:12},
  nav:{backgroundColor:"#fff",borderTopWidth:1,borderTopColor:C.line,flexDirection:"row",paddingTop:7,paddingBottom:7},
- navCell:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:7,minHeight:57,borderTopWidth:3,borderTopColor:"transparent"},navActive:{borderTopColor:C.ink},navIcon:{fontSize:21,fontWeight:"700",color:C.muted,marginBottom:3},navText:{fontSize:11,fontWeight:"700",color:C.muted},navOn:{color:C.ink,fontWeight:"800"},
+ navCell:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:7,minHeight:57,borderTopWidth:3,borderTopColor:"transparent"},navActive:{borderTopColor:C.ink},navIcon:{fontSize:21,fontWeight:"700",color:C.muted,marginBottom:3},navText:{fontSize:11,fontWeight:"700",color:C.muted,maxWidth:"100%",textAlign:"center"},navOn:{color:C.ink,fontWeight:"800"},
  back:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,.3)"},sheet:{height:"96%",backgroundColor:C.bg,borderTopLeftRadius:22,borderTopRightRadius:22,padding:17},sheetHead:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:15},sheetTitle:{fontSize:20,fontWeight:"900"},
  pickCard:{backgroundColor:"#fff",borderWidth:1,borderColor:C.line,borderRadius:14,padding:13,marginBottom:9,flexDirection:"row",alignItems:"center",gap:12},pickLogo:{width:58,height:58,borderRadius:10,backgroundColor:"#fff"},
  wrap:{flexDirection:"row",flexWrap:"wrap",marginBottom:7},two:{flexDirection:"row",gap:10}
