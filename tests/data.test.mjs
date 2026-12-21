@@ -35,7 +35,7 @@ const presentationSource=await readFile('./src/lib/documentPresentation.js','utf
 const pdfSource=(await readFile('./src/lib/pdf.js','utf8')).replace(/^import .*;\n/gm,'');
 const {documentHtml}=await import('data:text/javascript;base64,'+Buffer.from(calcSource+'\n'+presentationSource+'\n'+pdfSource).toString('base64'));
 const html=documentHtml(migrated,{...migrated.documents[0],billTo:{name:'<script>bad</script>',email:'primary@example.invalid'},items:[{description:'Test',qty:1,unit:'hours',unitPrice:100,internalCost:7777,taxCode:'GST'}]});
-assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('7777'));assert.ok(html.includes('billing@example.invalid'));assert.ok(html.includes('primary@example.invalid'));assert.ok(html.includes('Payment 1 due now'));assert.ok(html.includes('50% ($52.50) / 50% ($52.50)'));
+assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('7777'));assert.ok(html.includes('billing@example.invalid'));assert.ok(html.includes('primary@example.invalid'));assert.ok(html.includes('Payment schedule'));assert.ok(html.includes('Final payment'));assert.ok(html.includes('$52.50'));assert.ok(html.includes('Next payment remaining'));
 const late=documentTotals({type:'invoice',items:[{qty:1,unitPrice:100,taxCode:'EXEMPT'}],payments:[],dueDate:'2026-01-01',lateFeeEnabled:true,lateFeeRate:2},SEED.settings,new Date('2026-02-02T12:00:00'));
 assert.equal(late.lateFee,4);assert.equal(late.balance,104);
 console.log('PASS: document numbering, CSV export, PDF recipients/privacy, and late-fee calculation.');

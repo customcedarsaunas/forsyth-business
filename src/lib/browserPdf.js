@@ -1,5 +1,5 @@
 import {documentTotals,money} from './calc';
-import {customerFacingBrand,paymentPercent,paymentStages,depositAmount} from './documentPresentation';
+import {customerFacingBrand,paymentPresentation} from './documentPresentation';
 // The browser renders the same invoice fields to high-resolution letter pages.
 // This image-based PDF avoids native-only printing APIs and preserves Unicode text.
 const enc=new TextEncoder();
@@ -32,7 +32,7 @@ const loadImage=uri=>new Promise((resolve,reject)=>{
 export async function renderBrowserPdf(state,doc){
  const brand=customerFacingBrand(state.brands.find(b=>b.id===doc.brandId));
  const job=state.jobs.find(j=>j.id===doc.jobId),customer=doc.billTo||state.customers.find(c=>c.id===job?.customerId);
- const t=documentTotals(doc,state.settings),pages=[],M=42,R=570,W=528,B=746;
+ const t=documentTotals(doc,state.settings),payment=paymentPresentation(doc,t,brand),pages=[],M=42,R=570,W=528,B=746;
  const type=doc.type==='invoice'?'INVOICE':doc.type==='estimate'?'ESTIMATE':'CHANGE ORDER';
  let canvas,ctx,y;
  const font=(size=11,bold=false,color='#17202a')=>{ctx.font=(bold?'700 ':'400 ')+size+'px system-ui, sans-serif';ctx.fillStyle=color;ctx.textBaseline='top';};
@@ -69,7 +69,7 @@ export async function renderBrowserPdf(state,doc){
  start();await image(brand.logoUri,116,72);
  paragraph(brand.displayName,{size:17,bold:true});paragraph([brand.email,brand.phone,brand.website].filter(Boolean).join(' · '),{size:10});
  if(brand.gstNumber||brand.pstNumber)paragraph([brand.gstNumber?'GST/HST: '+brand.gstNumber:'',brand.pstNumber?'PST: '+brand.pstNumber:''].filter(Boolean).join(' · '),{size:10});
- y+=6;paragraph(type,{size:24,bold:true});paragraph(doc.number+' · '+doc.date,{bold:true});if(doc.dueDate)paragraph('Due: '+doc.dueDate);y+=8;
+ y+=6;paragraph(type,{size:24,bold:true});paragraph(doc.number+' · '+doc.date,{bold:true});if(doc.dueDate)paragraph(payment.dueDateLabel+': '+doc.dueDate);y+=8;
  paragraph('Bill to',{bold:true});for(const v of [customer?.name,customer?.email,customer?.phone,customer?.address])paragraph(v);
  for(const c of (doc.contacts||[]))paragraph([c.name,c.role,c.email].filter(Boolean).join(' · '));
  y+=10;paragraph(doc.title,{size:15,bold:true});paragraph(doc.notes);y+=6;ensure(25);rule();
@@ -78,10 +78,11 @@ export async function renderBrowserPdf(state,doc){
   paragraph(String(item.qty)+' '+(item.unit||'')+' × '+money(item.unitPrice)+' = '+money(Number(item.qty)*Number(item.unitPrice))+'   ·   '+(item.taxCode||'EXEMPT'),{size:10});ensure(10);rule();
  }
  ensure(112);row('Subtotal',money(t.subtotal));row('GST',money(t.gst));row('PST',money(t.pst));row('Total',money(t.total),true);
- if(doc.type==='invoice'){row('Paid',money(t.paid));row('Balance',money(t.balance),true);row('Payment '+t.stage+' due now',money(t.dueNow),true)}
- if(doc.taxExemptNumber)paragraph('Tax exemption reference: '+doc.taxExemptNumber);if(t.lateFee)row('Late fee',money(t.lateFee));
- y+=10;paragraph('Payment terms',{bold:true});if(doc.paymentPlan?.length)paragraph('Payment stages: '+paymentStages(doc,t.total).map(p=>p.percent+' ('+money(p.amount)+')').join(' / '));if(doc.depositPct)paragraph('Deposit requested: '+paymentPercent(doc.depositPct)+' ('+money(depositAmount(doc,t.total))+')');
- paragraph(brand.defaultPaymentTerms);y+=6;paragraph('Payment instructions',{bold:true});paragraph(doc.paymentInstructions??brand.defaultPaymentInstructions);
+ if(doc.type==='invoice'&&(t.paid>0||t.lateFee>0)){row('Paid',money(t.paid));if(t.lateFee)row('Late fee',money(t.lateFee));row('Balance remaining',money(t.balance),true);if(t.paid>0&&payment.multiple&&t.dueNow>0)row('Next payment remaining',money(t.dueNow),true)}
+ if(doc.taxExemptNumber)paragraph('Tax exemption reference: '+doc.taxExemptNumber);
+ y+=10;if(payment.rows.length){paragraph('Payment schedule',{bold:true});for(const item of payment.rows)row(item.label,money(item.amount));}
+ if(payment.separateDeposit)row('Separate deposit requested',money(payment.separateDeposit));paragraph(payment.terms);
+ if(payment.instructions){y+=6;paragraph('Payment instructions',{bold:true});paragraph(payment.instructions);}
  for(const uri of doc.photos||[]){y+=12;await image(uri,W,490)}
  finish();return jpegPagesToPdf(pages);
 }

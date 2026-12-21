@@ -10,28 +10,32 @@ import {cloud,backupState,restoreState} from "./src/lib/cloud";
 import {Contact} from "expo-contacts";
 import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
-import {loadState,saveState,resetState} from "./src/lib/store";
+import {loadState,saveState,preserveRecoveryCopy} from "./src/lib/store";
 import {money,nextDocumentNumber,documentTotals,jobSummary,yearSummary,round2} from "./src/lib/calc";
 import {keepPhoto} from "./src/lib/photos";
 import {shareDocument,printDocument} from "./src/lib/pdf";
-import {customerFacingBrand,paymentPercent,paymentStages,depositAmount} from "./src/lib/documentPresentation";
-import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate,openIssuedInvoiceBalance} from "./src/lib/salesNavigation";
+import {customerFacingBrand,paymentPresentation} from "./src/lib/documentPresentation";
+import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate} from "./src/lib/salesNavigation";
 import {LINK_URL,useInvoiceLinks,createInvoiceLink,revokeInvoiceLink,shareInvoiceLink} from "./src/lib/invoiceLinks";
 import {linkState,latestInvoiceLinks,openedDateTime} from "./src/lib/invoiceLinkStatus";
 import {H1,H2,Small,Card,Button,Field,Chip,Row,Pill,C,s} from "./src/components/ui";
+import {recordPaymentFor,copyDocument} from "./src/lib/documentActions";
+import {NavIcon} from "./src/components/NavIcon";
+import {localDate,validDate,scopedRecords,businessOverview,availableYears,recordsInYear} from "./src/lib/businessOverview";
 
-const TABS=["Invoices","Estimates","Bookkeeping","Payments","More"];
-const NAV_ICONS={Invoices:"▤",Estimates:"▧",Bookkeeping:"▥",Payments:"＄",More:"•••"};
-const activeTab=t=>["Home","Expenses","Mileage","Tax","Jobs"].includes(t)?"Bookkeeping":TABS.includes(t)?t:"More";
+const TABS=["Home","Invoices","Estimates","Bookkeeping","More"];
+const activeTab=t=>["Expenses","Mileage","Tax","Jobs","Payments","Backup"].includes(t)?"Bookkeeping":TABS.includes(t)?t:"More";
 const brandLogo=b=>b.logoUri?{uri:b.logoUri}:b.id==="sauna"?require("./assets/sauna.png"):require("./assets/jfe.png");
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>localDate();
 
 export default function App(){
-  const [state,setState]=useState(null),[tab,setTab]=useState("Invoices"),[modal,setModal]=useState(null),[chooseCompany,setChooseCompany]=useState(true),[cloudStatus,setCloudStatus]=useState("Automatic backup is off"),[cloudIsBusy,setCloudIsBusy]=useState(false);
+  const [state,setState]=useState(null),[tab,setTab]=useState("Home"),[modal,setModal]=useState(null),[chooseCompany,setChooseCompany]=useState(true),[cloudStatus,setCloudStatus]=useState("Automatic backup is off"),[cloudIsBusy,setCloudIsBusy]=useState(false);
  const invoiceLinks=useInvoiceLinks(state?.activeBrandId);
  const cloudPending=useRef(null),cloudRunning=useRef(false),cloudEnabled=useRef(null);
  cloudEnabled.current=state?.cloudBackupUserId||null;
-  useEffect(()=>{loadState().then(setState)},[]);
+  const [loadError,setLoadError]=useState("");
+  const load=()=>{setLoadError("");loadState().then(setState).catch(error=>setLoadError(String(error.message||error)))};
+  useEffect(()=>{load()},[]);
   useEffect(()=>{if(state)saveState(state).catch(error=>Alert.alert("Could not save on this device",String(error.message||error)))},[state]);
   useEffect(()=>{
    if(!state?.cloudBackupUserId){cloudPending.current=null;setCloudStatus("Automatic backup is off");return;}
@@ -46,16 +50,16 @@ export default function App(){
    return()=>clearTimeout(timer);
   },[state]);
 
+  if(loadError)return <SafeAreaView style={styles.center}><Text style={{padding:20,textAlign:"center"}}>Saved business records could not be opened. They have not been replaced. {loadError}</Text><Button title="Try again" onPress={load}/></SafeAreaView>;
   if(!state) return <SafeAreaView style={styles.center}><Text>Loading Forsyth Business…</Text></SafeAreaView>;
   const brand=state.brands.find(b=>b.id===state.activeBrandId)||state.brands[0];
-  const outstanding=openIssuedInvoiceBalance(state);
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content"/>
     <DraftSync state={state} setState={setState} visible={!chooseCompany&&tab==="More"}/>
     {chooseCompany?<View style={styles.startPage}>
       <Text style={styles.startTitle}>Forsyth Business</Text>
       <Small style={{marginBottom:24}}>Choose your business</Small>
-      <BrandPicker state={state} setState={setState} close={()=>{setChooseCompany(false);setTab("Invoices")}}/>
+      <BrandPicker state={state} setState={setState} close={()=>{setChooseCompany(false);setTab("Home")}}/>
     </View>:<>
     <View style={styles.header}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Switch company" onPress={()=>setModal({kind:"brand"})} style={styles.companyButton}>
@@ -66,7 +70,7 @@ export default function App(){
     {(tab==="Invoices"||tab==="Estimates")?<Sales key={tab+":"+brand.id} state={state} setModal={setModal} invoiceLinks={invoiceLinks} type={tab==="Invoices"?"invoice":"estimate"}/>:<ScrollView key={tab+":"+brand.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
       {tab==="Bookkeeping"&&<Bookkeeping state={state} setTab={setTab}/>}
       {tab==="Payments"&&<Payments state={state} setModal={setModal}/>}
-      {tab==="Home"&&<Home state={state} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} outstanding={outstanding}/>} 
+      {tab==="Home"&&<Home state={state} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus}/>} 
       {tab==="Clients"&&<Clients state={state} setModal={setModal}/>}
       {tab==="Jobs"&&<Jobs state={state} setModal={setModal}/>}
       {tab==="Expenses"&&<Expenses state={state} setState={setState} setModal={setModal}/>}
@@ -75,31 +79,26 @@ export default function App(){
       {tab==="Backup"&&<BackupPanel state={state} setState={setState} cloudBusy={cloudIsBusy}/>}
       {tab==="More"&&<More state={state} setState={setState} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus} cloudBusy={cloudIsBusy}/>}
     </ScrollView>}
-    <View style={styles.nav}>{TABS.map(x=><TouchableOpacity accessibilityRole="tab" accessibilityLabel={x} accessibilityState={{selected:activeTab(tab)===x}} key={x} style={[styles.navCell,(activeTab(tab)===x)&&styles.navActive]} onPress={()=>setTab(x)}><Text style={[styles.navIcon,(activeTab(tab)===x)&&styles.navOn]}>{NAV_ICONS[x]}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.navText,(activeTab(tab)===x)&&styles.navOn]}>{x==="Bookkeeping"?"Books":x}</Text></TouchableOpacity>)}</View>
+    <View style={styles.nav}>{TABS.map(x=><TouchableOpacity accessibilityRole="tab" accessibilityLabel={x} accessibilityState={{selected:activeTab(tab)===x}} key={x} style={[styles.navCell,(activeTab(tab)===x)&&styles.navActive]} onPress={()=>setTab(x)}><View style={{marginBottom:4}}><NavIcon name={x} color={activeTab(tab)===x?C.ink:C.muted}/></View><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.navText,(activeTab(tab)===x)&&styles.navOn]}>{x==="Bookkeeping"?"Books":x}</Text></TouchableOpacity>)}</View>
     {modal&&<ModalRouter key={modal.kind+":"+(modal.id||modal.type||"")} state={state} setState={setState} invoiceLinks={invoiceLinks} modal={modal} setModal={setModal} close={()=>setModal(null)}/>}
     </>}
 
   </SafeAreaView>
 }
 
-function Home({state,setModal,setTab,outstanding}){
- const brand=state.brands.find(b=>b.id===state.activeBrandId)||state.brands[0];
- const brandJobs=new Set(state.jobs.filter(j=>j.brandId===brand.id).map(j=>j.id));
- const invoices=state.documents.filter(d=>d.type==="invoice"&&brandJobs.has(d.jobId)&&!["draft","void"].includes(d.status));
- const actions=upcomingJobActions(state);
- const received=invoices.reduce((sum,d)=>sum+documentTotals(d,state.settings).paid,0);
- const expenses=state.expenses.filter(e=>e.brandId===brand.id||brandJobs.has(e.jobId)).reduce((sum,e)=>sum+(Number(e.netAmount??e.amount??0)+Number(e.gst||0)+Number(e.pst||0)),0);
+function Home({state,setModal,setTab}){
+ const summary=businessOverview(state),actions=upcomingJobActions(scopedRecords(state));
  return <>
   <H1>Overview</H1>
-  <View style={styles.owedCard}><Text style={styles.owedLabel}>Open issued invoices · both businesses</Text><Text style={styles.owedAmount}>{money(outstanding)}</Text><TouchableOpacity onPress={()=>setTab("Invoices")}><Text style={styles.owedLink}>View invoices  ›</Text></TouchableOpacity></View>
+  <View style={styles.owedCard}><Text style={styles.owedLabel}>Outstanding issued invoices</Text><Text style={styles.owedAmount}>{money(summary.balance)}</Text><TouchableOpacity accessibilityRole="button" onPress={()=>setTab("Payments")}><Text style={styles.owedLink}>{summary.openCount} open {summary.openCount===1?"invoice":"invoices"} · View payments ›</Text></TouchableOpacity></View>
   <View style={styles.quickActions}>
-    <TouchableOpacity accessibilityRole="button" style={styles.primaryHomeAction} onPress={()=>setModal({kind:"doc",type:"estimate"})}><Text style={styles.homeActionText}>+ New Estimate</Text></TouchableOpacity>
-    <TouchableOpacity accessibilityRole="button" style={styles.secondaryHomeAction} onPress={()=>setModal({kind:"doc",type:"invoice"})}><Text style={styles.homeSecondaryText}>+ New Invoice</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="New Invoice" style={styles.primaryHomeAction} onPress={()=>setModal({kind:"doc",type:"invoice"})}><Text style={styles.homeActionText}>+ New invoice</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="New Estimate" style={styles.secondaryHomeAction} onPress={()=>setModal({kind:"doc",type:"estimate"})}><Text style={styles.homeSecondaryText}>+ New estimate</Text></TouchableOpacity>
   </View>
-  <Card><Row label="Recorded payments" value={money(received)} bold/><Row label="Recorded expenses" value={money(expenses)}/><Row label="Cash snapshot" value={money(received-expenses)} bold/></Card>
-   <H2>Next actions · both businesses</H2>
-   <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Update job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobProgress",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{state.brands.find(b=>b.id===j.brandId)?.displayName} · {jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs. Add a job to track the next step.</Small>}</Card>
-  <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Mileage","Mileage"],["Estimates","Estimates"],["Invoices","Invoices"],["Clients & History","Clients"],["Job Profitability","Jobs"],["Tax & Reports","Tax"],["Backup & Export","Backup"]].map(([label,destination])=><TouchableOpacity key={destination} accessibilityRole="button" onPress={()=>setTab(destination)} style={styles.menuRow}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>
+  <Card><TouchableOpacity accessibilityRole="button" onPress={()=>setTab("Invoices")} style={{gap:5}}><Small>{summary.draftCount} {summary.draftCount===1?"draft invoice":"draft invoices"}</Small><Text style={styles.cardTitle}>{money(summary.draftTotal)} <Text style={{fontSize:12,color:C.muted}}>not issued ›</Text></Text></TouchableOpacity><View style={{height:10}}/><Row label="Recorded payments" value={money(summary.received)}/><Row label="Recorded expenses" value={money(summary.expenses)}/><Row label="Net recorded cash" value={money(summary.cash)} bold/></Card>
+  <H2>Next job actions</H2>
+  <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Update job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobProgress",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs.</Small>}<TouchableOpacity accessibilityRole="button" style={styles.menuRow} onPress={()=>setTab("Jobs")}><Text style={styles.menuText}>All jobs</Text><Text style={styles.chevron}>›</Text></TouchableOpacity></Card>
+  <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Clients & History","Clients"],["Bookkeeping","Bookkeeping"]].map(([label,destination])=><TouchableOpacity key={destination} accessibilityRole="button" onPress={()=>setTab(destination)} style={styles.menuRow}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>
  </>;
 }
 
@@ -113,8 +112,8 @@ function Jobs({state,setModal}){
 function JobCard({state,job,detailed,setModal}){
  const c=state.customers.find(x=>x.id===job.customerId),q=jobSummary(state,job.id);
  return <Card>
-  <View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{job.name}</Text><Small>{c?.name}</Small></View><Pill text={jobStageLabel(job.status)}/></View>
-  <View style={styles.three}><Mini l="Received" v={money(q.payments)}/><Mini l="Costs" v={money(q.directCosts)}/><Mini l="Net so far" v={money(q.profit)}/></View>
+  <View style={styles.space}><View style={{flex:1,minWidth:0}}><Text style={styles.cardTitle}>{job.name}</Text><Small>{c?.name}</Small></View><Pill text={jobStageLabel(job.status)}/></View>
+  <View style={styles.three}><Mini l="Received" v={money(q.payments)}/><Mini l="Costs" v={money(q.directCosts)}/><Mini l="Net cash" v={money(q.profit)}/></View>
   {detailed&&<><Row label="Payments received" value={money(q.payments)}/><Row label="Mileage" value={`${round2(state.mileage.filter(m=>m.jobId===job.id).reduce((s,m)=>s+Number(m.km||0),0))} km`}/><Small>{job.notes}</Small><Small>Next action: {job.nextAction||"Not set"}{job.nextActionDate?" · "+displayDate(job.nextActionDate):""}</Small>{!!job.scheduledDate&&<Small>Scheduled: {displayDate(job.scheduledDate)}</Small>}<Button title="Update job" kind="soft" small onPress={()=>setModal({kind:"jobProgress",id:job.id})}/></>}
  </Card>
 }
@@ -133,15 +132,15 @@ function Sales({state,setModal,type,invoiceLinks}){
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="More filters" style={[styles.toolButton,(filter==="draft"||filter==="archived")&&styles.toolSelected]} onPress={()=>setExtraFilters(v=>!v)}><Text style={styles.toolText}>Filters {extraFilters?"⌃":"⌄"}</Text></TouchableOpacity>
    </View></View>
    {searchOpen&&<Field label="Search" autoFocus value={query} onChangeText={setQuery} placeholder="Customer, job or number"/>}
-   <View style={styles.segmentBar}>{primary.map(([value,label])=><TouchableOpacity accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:filter===value}} key={value} onPress={()=>{setFilter(value);setExtraFilters(false)}} style={[styles.segment,filter===value&&styles.segmentActive]}><Text style={[styles.segmentText,filter===value&&styles.segmentActiveText]}>{label}</Text></TouchableOpacity>)}</View>
+   <View style={styles.segmentBar}>{primary.map(([value,label])=><TouchableOpacity accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:filter===value}} key={value} onPress={()=>{setFilter(value);setExtraFilters(false)}} style={[styles.segment,filter===value&&styles.segmentActive]}><Text numberOfLines={1} adjustsFontSizeToFit style={[styles.segmentText,filter===value&&styles.segmentActiveText]}>{label}</Text></TouchableOpacity>)}</View>
    {(extraFilters||filter==="draft"||filter==="archived")&&<View style={{flexDirection:"row",marginTop:8}}>{extra.map(([value,label])=><Chip key={value} text={label} active={filter===value} onPress={()=>setFilter(value)}/>)}</View>}
   </View>
   <ScrollView style={{flex:1}} contentContainerStyle={styles.salesContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
    {groups.length?groups.map(group=><View key={group.year} style={styles.yearGroup}>
-    <View style={styles.yearHeader}><View><Text style={styles.yearText}>{group.year}</Text><Small>{group.docs.length} {group.docs.length===1?"document":"documents"}</Small></View><View style={{alignItems:"flex-end"}}><Small>{group.label}</Small><Text style={styles.yearAmount}>{money(group.amount)}</Text></View></View>
+    <View style={styles.yearHeader}><View><Text style={styles.yearText}>{group.year}</Text><Small>{group.docs.length} {group.docs.length===1?"document":"documents"}</Small></View><View style={{alignItems:"flex-end"}}><Small>{group.label}</Small><Text style={styles.yearAmount}>{money(group.amount)}</Text>{filter==="all"&&type==="invoice"&&group.draftCount>0&&<Small>Drafts: {money(group.draftTotal)}</Small>}</View></View>
     {group.docs.map((d,index)=>{const {name}=documentParty(state,d),t=documentTotals(d,state.settings),status=rowStatus(d,t),viewStatus=d.type==="invoice"?linkState(latest.get(d.id)):null;return <TouchableOpacity accessibilityRole="button" accessibilityLabel={labelType(type)+" "+d.number+" "+name} key={d.id} onPress={()=>setModal({kind:"document",id:d.id})} style={[styles.documentRow,index===group.docs.length-1&&{borderBottomWidth:0}]}>
-      <View style={{flex:1,minWidth:0}}><Text style={styles.listClient} numberOfLines={1}>{name}</Text><Text style={styles.listNumber} numberOfLines={1}>{d.number}{d.date?" · "+displayDate(d.date):""}</Text></View>
-      <View style={{alignItems:"flex-end",maxWidth:"53%",flexShrink:0}}><Text style={styles.listAmount}>{money(t.total)}</Text><Text style={[styles.listStatus,status.tone==="good"&&styles.paidStatus,status.tone==="part"&&styles.partStatus,status.tone==="draft"&&styles.draftStatus]} numberOfLines={2}>{status.text}</Text>{viewStatus&&<Text style={[styles.listStatus,viewStatus.tone==="good"&&styles.paidStatus]}>{viewStatus.label}</Text>}</View>
+      <View style={{flex:1,minWidth:0}}><Text style={styles.listClient} numberOfLines={2}>{name}</Text><Text style={styles.listNumber} numberOfLines={1}>{d.number}{d.date?" · "+displayDate(d.date):""}</Text></View>
+      <View style={{alignItems:"flex-end",maxWidth:"53%",flexShrink:0}}><Text style={styles.listAmount} adjustsFontSizeToFit numberOfLines={1}>{money(filter==="outstanding"&&type==="invoice"?t.balance:t.total)}</Text><Text style={[styles.listStatus,status.tone==="good"&&styles.paidStatus,status.tone==="part"&&styles.partStatus,status.tone==="draft"&&styles.draftStatus]} numberOfLines={2}>{status.text}</Text>{viewStatus&&<Text style={[styles.listStatus,viewStatus.tone==="good"&&styles.paidStatus]}>{viewStatus.label}</Text>}</View>
     </TouchableOpacity>})}
    </View>):<Card><Text style={styles.cardTitle}>{query||filter!=="all"?"No matching documents":"No "+plural.toLowerCase()+" yet"}</Text><Small style={{marginTop:6}}>{query||filter!=="all"?"Try another search or filter.":"Tap New "+labelType(type).toLowerCase()+" to create one."}</Small></Card>}
   </ScrollView>
@@ -149,10 +148,9 @@ function Sales({state,setModal,type,invoiceLinks}){
  </View>;
 }
 function Bookkeeping({state,setTab}){
- const brand=state.activeBrandId, invoices=state.documents.filter(d=>d.brandId===brand&&d.type==="invoice"&&d.status!=="void"&&d.status!=="draft"),received=invoices.reduce((sum,d)=>sum+documentTotals(d,state.settings).paid,0);
- const expenses=state.expenses.filter(e=>e.brandId===brand||state.jobs.some(j=>j.id===e.jobId&&j.brandId===brand)).reduce((sum,e)=>sum+Number(e.netAmount??e.amount??0)+Number(e.gst||0)+Number(e.pst||0),0);
- return <><H1>Bookkeeping</H1><Card style={{marginTop:12}}><Row label="Recorded payments" value={money(received)} bold/><Row label="Recorded expenses" value={money(expenses)}/><Row label="Net cash snapshot" value={money(received-expenses)} bold/></Card>
- <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Mileage","Mileage"],["Job Profitability","Jobs"],["Tax & Reports","Tax"],["Clients & History","Clients"],["Business overview","Home"],["Backup & Export","Backup"]].map(([label,destination])=><TouchableOpacity accessibilityRole="button" key={destination} style={styles.menuRow} onPress={()=>setTab(destination)}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card></>;
+ const {received,expenses,cash}=businessOverview(state);
+ return <><H1>Bookkeeping</H1><Card style={{marginTop:12}}><Row label="Recorded payments" value={money(received)} bold/><Row label="Recorded expenses" value={money(expenses)}/><Row label="Net recorded cash" value={money(cash)} bold/></Card>
+ <Card style={{paddingVertical:4}}>{[["Payments","Payments"],["Expenses","Expenses"],["Mileage","Mileage"],["Job cash summary","Jobs"],["Tax & Reports","Tax"],["Backup & Export","Backup"]].map(([label,destination])=><TouchableOpacity accessibilityRole="button" key={destination} style={styles.menuRow} onPress={()=>setTab(destination)}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card></>;
 }
 function Payments({state,setModal}){
  const [view,setView]=useState("due");
@@ -160,36 +158,51 @@ function Payments({state,setModal}){
  return <><H1>Payments</H1><Card style={{marginTop:12}}><Row label="Open invoice balance" value={money(due.reduce((sum,d)=>sum+documentTotals(d,state.settings).balance,0))} bold/><Row label="Payments recorded" value={money(payments.reduce((sum,p)=>sum+Number(p.payment.amount),0))}/></Card>
  <View style={styles.segmentBar}>{[["due","Outstanding"],["received","Recorded"]].map(([v,label])=><TouchableOpacity accessibilityRole="button" key={v} accessibilityState={{selected:view===v}} onPress={()=>setView(v)} style={[styles.segment,view===v&&styles.segmentActive]}><Text style={[styles.segmentText,view===v&&styles.segmentActiveText]}>{label}</Text></TouchableOpacity>)}</View>
  <Small style={{marginVertical:12}}>Record payments already received; this does not charge a customer.</Small>
- <Card style={{padding:0}}>{view==="due"?(due.length?due.map(d=><TouchableOpacity accessibilityRole="button" accessibilityLabel={"Record payment for "+d.number} key={d.id} style={styles.documentRow} onPress={()=>setModal({kind:"document",id:d.id})}><View style={{flex:1}}><Text style={styles.listClient}>{documentParty(state,d).name}</Text><Small>{d.number}</Small></View><View style={{alignItems:"flex-end"}}><Text style={styles.listAmount}>{money(documentTotals(d,state.settings).balance)}</Text><Small>Record payment ›</Small></View></TouchableOpacity>):<Small style={{padding:14}}>No open invoices.</Small>):(payments.length?payments.map(({doc,payment,name,key})=><TouchableOpacity accessibilityRole="button" accessibilityLabel={"View payment on "+doc.number} key={key} style={styles.documentRow} onPress={()=>setModal({kind:"document",id:doc.id})}><View style={{flex:1}}><Text style={styles.listClient}>{name}</Text><Small>{doc.number}{doc.archived?" · Archived":""}{doc.status==="void"?" · Void":""}</Small></View><View style={{alignItems:"flex-end"}}><Text style={[styles.listAmount,styles.paidStatus]}>{money(payment.amount)}</Text><Small>{displayDate(payment.date)||"Date not recorded"}</Small></View></TouchableOpacity>):<Small style={{padding:14}}>No payments recorded yet.</Small>)}</Card></>;
+ <Card style={{padding:0}}>{view==="due"?(due.length?due.map(d=><TouchableOpacity accessibilityRole="button" accessibilityLabel={"Record payment for "+d.number} key={d.id} style={styles.documentRow} onPress={()=>setModal({kind:"document",id:d.id})}><View style={{flex:1}}><Text style={styles.listClient}>{documentParty(state,d).name}</Text><Small>{d.number}{d.archived?" · Archived":""}</Small></View><View style={{alignItems:"flex-end"}}><Text style={styles.listAmount}>{money(documentTotals(d,state.settings).balance)}</Text><Small>Record payment ›</Small></View></TouchableOpacity>):<Small style={{padding:14}}>No open invoices.</Small>):(payments.length?payments.map(({doc,payment,name,key})=><TouchableOpacity accessibilityRole="button" accessibilityLabel={"View payment on "+doc.number} key={key} style={styles.documentRow} onPress={()=>setModal({kind:"document",id:doc.id})}><View style={{flex:1}}><Text style={styles.listClient}>{name}</Text><Small>{doc.number}{doc.archived?" · Archived":""}{doc.status==="void"?" · Void":""}</Small></View><View style={{alignItems:"flex-end"}}><Text style={[styles.listAmount,styles.paidStatus]}>{money(payment.amount)}</Text><Small>{displayDate(payment.date)||"Date not recorded"}</Small></View></TouchableOpacity>):<Small style={{padding:14}}>No payments recorded yet.</Small>)}</Card></>;
 }
 
 function Clients({state,setModal}){
  const [query,setQuery]=useState("");
- return <><H1>Clients & History</H1><Button title="+ Client" onPress={()=>setModal({kind:"customer"})}/><Field label="Search clients" value={query} onChangeText={setQuery}/>{state.customers.filter(c=>[c.name,c.email,c.phone].join(" ").toLowerCase().includes(query.toLowerCase())).map(c=>{const jobs=new Set(state.jobs.filter(j=>j.customerId===c.id&&j.brandId===state.activeBrandId).map(j=>j.id));const docs=state.documents.filter(d=>jobs.has(d.jobId));return <Card key={c.id}><H2>{c.name}</H2><Button title="Edit client" small kind="soft" onPress={()=>setModal({kind:"customer",id:c.id})}/><Small>{c.phone}</Small><Small>{c.email}</Small><Small>{c.address}</Small>{docs.map(d=><Button key={d.id} title={`${d.number} · ${d.title}`} kind="soft" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/>)}</Card>})}</>;
+ return <><H1>Clients & History</H1><Button title="+ Client" onPress={()=>setModal({kind:"customer"})}/><Field label="Search clients" value={query} onChangeText={setQuery}/>{state.customers.filter(c=>[c.name,c.email,c.phone].join(" ").toLowerCase().includes(query.toLowerCase())).map(c=>{const jobs=new Set(state.jobs.filter(j=>j.customerId===c.id&&j.brandId===state.activeBrandId).map(j=>j.id));const docs=state.documents.filter(d=>jobs.has(d.jobId));return <Card key={c.id}><H2>{c.name}</H2><Button title="Edit client" small kind="soft" onPress={()=>setModal({kind:"customer",id:c.id})}/><Small>{c.phone}</Small><Small>{c.email}</Small><Small>{c.address}</Small>{docs.map(d=><Button key={d.id} title={`${d.number} · ${d.title}`} kind="soft" onPress={()=>setModal({kind:"document",id:d.id})}/>)}</Card>})}</>;
 }
 
 function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
- const [paymentAmount,setPaymentAmount]=useState("");
- const duplicate=()=>{const copy={...JSON.parse(JSON.stringify(d)),id:String(Date.now()),number:nextDocumentNumber(state,d.type),date:today(),status:"draft",payments:[],archived:false};delete copy.convertedTo;setState(current=>({...current,documents:[...current.documents,{...copy,number:nextDocumentNumber(current,d.type)}]}));setModal({kind:"doc",id:copy.id,type:copy.type})};
+ const [paymentAmount,setPaymentAmount]=useState(""),[paymentDate,setPaymentDate]=useState(today()),[sharing,setSharing]=useState(false);
+ const processing=useRef(false), latest=useRef(state);latest.current=state;
+ useEffect(()=>{processing.current=false},[d.payments]);
+ const duplicate=()=>{const id=String(Date.now());setState(current=>copyDocument(current,d.id,id,today()));setModal({kind:"doc",id,type:d.type})};
  const archive=()=>{setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,archived:!x.archived}:x)}));close()};
- const recordPayment=()=>{const amount=Number(paymentAmount);const balance=documentTotals(d,state.settings).balance;if(!Number.isFinite(amount)||amount<=0||amount>balance)return Alert.alert("Check payment","Enter a positive payment no larger than the balance.");const payments=[...(d.payments||[]),{id:String(Date.now()),date:today(),amount}];const updated={...d,payments,status:amount>=balance?"paid":"partial"};setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?updated:x)}));setPaymentAmount("")};
+ const recordPayment=()=>{
+  if(processing.current)return;
+  if(!validDate(paymentDate)||paymentDate>today())return Alert.alert("Check payment date","Enter a valid date no later than today.");
+  const entryId=String(Date.now());
+  try{recordPaymentFor(state,d.id,paymentAmount,paymentDate,entryId)}catch(error){return Alert.alert("Check payment",error.message)}
+  const commit=()=>{
+   if(processing.current)return;
+   processing.current=true;
+   try{recordPaymentFor(latest.current,d.id,paymentAmount,paymentDate,entryId);}catch(error){processing.current=false;return Alert.alert("Check payment",error.message)}
+   setState(current=>{try{return recordPaymentFor(current,d.id,paymentAmount,paymentDate,entryId)}catch{return current}});
+   setPaymentAmount("");
+  };
+  if(d.status==="draft")Alert.alert("Record payment on this draft?","This records money already received and moves the invoice out of Draft.",[{text:"Cancel",style:"cancel"},{text:"Record",onPress:commit}]);else commit();
+ };
  const {job,name}=documentParty(state,d),t=documentTotals(d,state.settings);
  const statusTone=d.status==="paid"?"good":d.status==="draft"?"warn":"neutral";
- const doShare=async()=>{try{await shareDocument(state,d)}catch(e){Alert.alert("Could not create PDF",String(e.message||e))}};
- const markSent=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,status:"sent"}:x)}));
- const accept=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,status:"accepted"}:x)}));
+ const doShare=async()=>{if(sharing)return;setSharing(true);try{await shareDocument(state,d)}catch(e){Alert.alert("Could not create PDF",String(e.message||e))}finally{setSharing(false)}};
+ const markSent=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="draft"?{...x,status:"sent"}:x)}));
+ const accept=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="sent"?{...x,status:"accepted"}:x)}));
  const invoiceFromEstimate=()=>{
-   const next=state.documents.filter(x=>x.type==="invoice").length+1;
-   const inv={...JSON.parse(JSON.stringify(d)),id:String(Date.now()),type:"invoice",number:nextDocumentNumber(state,"invoice"),status:"draft",date:today(),payments:[]};
-   setState(current=>({...current,documents:[...current.documents.map(x=>x.id===d.id?{...x,convertedTo:inv.number,status:"converted"}:x),inv]}));
-   setModal({kind:"doc",type:"invoice",id:inv.id});
+   const id=String(Date.now());
+   try{copyDocument(state,d.id,id,today(),true)}catch(error){return Alert.alert("Cannot convert",error.message)}
+   setState(current=>{try{return copyDocument(current,d.id,id,today(),true)}catch{return current}});
+   setModal({kind:"doc",type:"invoice",id});
  };
  return <Card>
   <View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{labelType(d.type)} {d.number}</Text><Small>{name} · {job?.name}</Small></View><Pill text={documentStatus(d,t)} tone={statusTone}/></View>
   <Text style={styles.bigMoney}>{money(t.total)}</Text><Small>Subtotal {money(t.subtotal)} · GST {money(t.gst)} · PST {money(t.pst)}</Small>
-  {d.type==="invoice"&&<Small>Paid {money(t.paid)} · Balance {money(t.balance)} · Due now {money(t.dueNow)}{t.lateFee>0?` · Late fee ${money(t.lateFee)}`:""}</Small>}
-  <View style={{gap:8,marginVertical:14}}><Button title="Preview" onPress={()=>setModal({kind:"documentPreview",id:d.id})}/><View style={styles.two}><View style={{flex:1}}><Button title="Edit" kind="soft" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/></View><View style={{flex:1}}><Button title="PDF / Share" kind="soft" onPress={doShare}/></View></View></View>
-  {d.type==="invoice"&&d.status!=="void"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Button title="Record payment" kind="soft" onPress={recordPayment}/></>}
+  {d.type==="invoice"&&<Small>Paid {money(t.paid)} · Balance {money(t.balance)} · Next instalment {money(t.dueNow)}{t.lateFee>0?` · Late fee ${money(t.lateFee)}`:""}</Small>}
+  <View style={{gap:8,marginVertical:14}}><Button title="Preview" onPress={()=>setModal({kind:"documentPreview",id:d.id})}/><View style={styles.two}><View style={{flex:1}}><Button title="Edit" kind="soft" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/></View><View style={{flex:1}}><Button title="PDF / Share" kind="soft" disabled={sharing} onPress={doShare}/></View></View></View>
+  {d.type==="invoice"&&d.status!=="void"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Field label="Payment date (YYYY-MM-DD)" value={paymentDate} onChangeText={setPaymentDate}/><Button title="Record payment" kind="soft" onPress={recordPayment}/></>}
   {d.type==="invoice"&&!!d.payments?.length&&<><H2>Payment history</H2>{d.payments.map((p,index)=><Row key={p.id||index} label={displayDate(p.date)||"Date not recorded"} value={money(p.amount)}/>)}</>}
   {d.type==="invoice"&&<InvoiceLinkPanel state={state} doc={d} links={invoiceLinks}/>}
   <View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/>{d.status==="draft"&&<Button title="Mark sent" small onPress={markSent}/>}
@@ -214,7 +227,7 @@ function InvoiceLinkPanel({state,doc,links}){
    {links.status==="unavailable"&&<Small>Link status unavailable. Refresh when connected.</Small>}
    {rows.length===0&&links.status==="ready"&&<Small>No tracked link created yet.</Small>}
    {rows.map((link)=>{const status=linkState(link),active=!link.revoked_at&&Date.parse(link.expires_at)>Date.now();return <View key={link.id} style={{padding:12,backgroundColor:C.soft,borderRadius:10,marginVertical:6,gap:6}}><Text style={[styles.cardTitle,status?.tone==="good"&&styles.paidStatus]}>{status?.label}</Text>{link.first_opened_at&&<Small>First opened: {openedDateTime(link)}</Small>}<Small>Created {displayDate(link.created_at)} · Expires {displayDate(link.expires_at)}</Small>{active&&<>{Platform.OS==="web"&&<Text selectable style={{fontSize:12,color:C.muted}}>{LINK_URL+"?token="+link.id}</Text>}<Button title="Share existing link" disabled={busy} kind="soft" onPress={()=>run(async()=>{await shareInvoiceLink(doc,link);if(Platform.OS==="web")setMessage("Link is ready to share. If copied, paste it into Mail or Messages.")})}/><Button title="Revoke link" disabled={busy} kind="soft" onPress={()=>Alert.alert("Revoke this invoice link?","Anyone using this link will lose access.",[{text:"Cancel",style:"cancel"},{text:"Revoke",style:"destructive",onPress:()=>run(async()=>{await revokeInvoiceLink(links.owner,link.id);await links.refresh()})}])}/></>}</View>})}
-   {doc.status!=="void"&&<><Small style={{marginVertical:8}}>A link shares a private PDF snapshot for 90 days. Anyone you send the link to can open it. Create a new link after editing and revoke outdated links. Automated previews can also request the link.</Small><Button title={busy?"Please wait…":Platform.OS==="web"?"Create tracked link":"Create link & share"} disabled={busy} onPress={create}/></>}
+   {doc.status!=="void"&&<><Small style={{marginVertical:8}}>Anyone with the link can open this PDF for 90 days. After editing, revoke the old link and create a new one. An automated preview can count as an access.</Small><Button title={busy?"Please wait…":Platform.OS==="web"?"Create tracked link":"Create link & share"} disabled={busy} onPress={create}/></>}
    <View style={{marginTop:8}}><Button title="Refresh link status" disabled={busy} kind="soft" onPress={()=>run(links.refresh)}/></View>
   </>}
   {message?<Small style={{marginTop:8}}>{message}</Small>:null}
@@ -223,21 +236,23 @@ function InvoiceLinkPanel({state,doc,links}){
 const labelType=t=>({invoice:"Invoice",estimate:"Estimate",change_order:"Change Order"}[t]||t);
 
 function Expenses({state,setState,setModal}){
- const activeJobs=new Set(state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=>j.id));const expenses=state.expenses.filter(e=>e.brandId===state.activeBrandId||activeJobs.has(e.jobId));
- const totals={net:0,gst:0,pst:0}; expenses.forEach(e=>{totals.net+=Number(e.netAmount||e.amount||0);totals.gst+=Number(e.gst||0);totals.pst+=Number(e.pst||0)});
+ const expenses=scopedRecords(state).expenses;
+ const totals={net:0,gst:0,pst:0}; expenses.filter(e=>e.businessUse!==false).forEach(e=>{totals.net+=Number(e.netAmount??e.amount??0);totals.gst+=Number(e.gst||0);totals.pst+=Number(e.pst||0)});
  return <><View style={styles.titleRow}><View><H1>Expenses</H1><Small>Attach every cost to a job when possible so profit stays real.</Small></View><Button title="+ Expense" small onPress={()=>setModal({kind:"expense"})}/></View>
  <Card><Row label="Net business expense" value={money(totals.net)}/><Row label="GST paid / potential ITC" value={money(totals.gst)}/><Row label="PST paid" value={money(totals.pst)}/></Card>
  <ConnectedSupplierInbox state={state} setState={setState}/><H2>Recorded expenses</H2>
-  {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount||e.amount||0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small>{!!emailSourceUrl(e.supplierSource)&&<Button title="Open original supplier email" kind="soft" small onPress={()=>Linking.openURL(emailSourceUrl(e.supplierSource)).catch(()=>Alert.alert("Cannot open email"))}/>}</Card>)}</>;
+  {expenses.slice().reverse().map(e=><Card key={e.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{e.vendor}</Text><Small>{e.category} · {e.date}</Small></View><Text style={styles.cardTitle}>{money(Number(e.netAmount??e.amount??0)+Number(e.gst||0)+Number(e.pst||0))}</Text></View><Small>{state.jobs.find(j=>j.id===e.jobId)?.name||"General business"}</Small>{!!emailSourceUrl(e.supplierSource)&&<Button title="Open original supplier email" kind="soft" small onPress={()=>Linking.openURL(emailSourceUrl(e.supplierSource)).catch(()=>Alert.alert("Cannot open email"))}/>}</Card>)}</>;
 }
 
 function Mileage({state,setState,setModal}){
  const [tracking,setTracking]=useState(false), points=useRef([]), sub=useRef(null);
- const total=state.mileage.reduce((s,m)=>s+Number(m.km||0),0);
+ const records=scopedRecords(state).mileage;
+ const total=records.reduce((s,m)=>s+Number(m.km||0),0);
+ useEffect(()=>()=>{sub.current?.remove();sub.current=null},[]);
  const start=async()=>{
   const p=await Location.requestForegroundPermissionsAsync(); if(p.status!=="granted")return Alert.alert("Location permission needed");
-  points.current=[]; setTracking(true);
-  sub.current=await Location.watchPositionAsync({accuracy:Location.Accuracy.High,distanceInterval:20,timeInterval:10000},x=>points.current.push(x.coords));
+  points.current=[];
+  try{sub.current=await Location.watchPositionAsync({accuracy:Location.Accuracy.High,distanceInterval:20,timeInterval:10000},x=>points.current.push(x.coords));setTracking(true)}catch(error){Alert.alert("Mileage tracking unavailable",String(error.message||error))}
  };
  const stop=()=>{
   sub.current?.remove(); sub.current=null; setTracking(false);
@@ -245,55 +260,56 @@ function Mileage({state,setState,setModal}){
   if(km<=0)return Alert.alert("No trip distance recorded","You can add the trip manually.");
   setModal({kind:"mileage",prefill:round2(km)});
  };
- return <><H1>Mileage</H1><Small>Manual mileage works now. Start/stop tracking records a foreground trip while the app is open; production background tracking is separated for battery/privacy review.</Small>
+ return <><H1>Mileage</H1><Small>Manual mileage works now. Keep this screen open while tracking. Stop the trip before leaving; background location tracking is not enabled.</Small>
  <Card><Text style={styles.bigMoney}>{round2(total)} km</Text><Small>Logged business mileage · value at your stored rate: {money(total*state.settings.mileageRate)}</Small><View style={{height:10}}/>{tracking?<Button title="Stop trip" kind="danger" onPress={stop}/>:<Button title="Start trip" onPress={start}/>}<View style={{height:8}}/><Button title="Add manual trip" kind="soft" onPress={()=>setModal({kind:"mileage"})}/></Card>
- {state.mileage.slice().reverse().map(m=><Card key={m.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{m.purpose}</Text><Small>{m.date} · {state.jobs.find(j=>j.id===m.jobId)?.name||"General"}</Small></View><Text style={styles.cardTitle}>{m.km} km</Text></View></Card>)}</>;
+ {records.slice().reverse().map(m=><Card key={m.id}><View style={styles.space}><View><Text style={styles.cardTitle}>{m.purpose}</Text><Small>{m.date} · {state.jobs.find(j=>j.id===m.jobId)?.name||"General"}</Small></View><Text style={styles.cardTitle}>{m.km} km</Text></View></Card>)}</>;
 }
 function hav(a,b){const R=6371,rad=x=>x*Math.PI/180,dlat=rad(b.latitude-a.latitude),dlon=rad(b.longitude-a.longitude),x=Math.sin(dlat/2)**2+Math.cos(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.sin(dlon/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
 
 function Reports({state}){
- const activeJobs=new Set(state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=>j.id));const expenses=state.expenses.filter(e=>e.brandId===state.activeBrandId||activeJobs.has(e.jobId));
- const scoped={...state,documents:state.documents.filter(d=>d.brandId===state.activeBrandId),expenses,mileage:state.mileage.filter(m=>m.brandId===state.activeBrandId||activeJobs.has(m.jobId))};
+ const company=scopedRecords(state),years=availableYears(company),[year,setYear]=useState(years[0]);
+ const scoped=recordsInYear(company,year),expenses=scoped.expenses.filter(e=>e.businessUse!==false);
  const y=yearSummary(scoped);
- const cats={};expenses.forEach(e=>cats[e.category]=(cats[e.category]||0)+Number(e.netAmount||e.amount||0));
- return <><H1>Reports</H1><Small>Year-end dashboard designed for your accountant and tax prep, while keeping job-level numbers visible all year.</Small>
+ const cats={};expenses.forEach(e=>cats[e.category]=(cats[e.category]||0)+Number(e.netAmount??e.amount??0));
+ return <><H1>Reports</H1><Small>Issued invoice and expense totals by document date. Not a reconciled tax return.</Small><View style={[styles.wrap,{marginTop:12}]}>{years.map(v=><Chip key={v} text={v} active={year===v} onPress={()=>setYear(v)}/>)}</View>
  <H2>Profit & loss</H2><Card><Row label="Revenue" value={money(y.revenue)}/><Row label="Business expenses" value={money(y.expenses)}/><Row label="Net income before tax" value={money(y.net)} bold/></Card>
- <H2>Sales tax</H2><Card><Row label="GST collected" value={money(y.gstCollected)}/><Row label="GST paid / potential ITCs" value={money(y.gstITC)}/><Row label="GST net snapshot" value={money(y.gstNet)} bold/><Row label="PST collected" value={money(y.pstCollected)}/><Row label="PST paid on expenses" value={money(y.pstPaid)}/></Card>
+ <H2>Sales tax</H2><Card><Row label="GST invoiced" value={money(y.gstCollected)}/><Row label="GST paid / potential ITCs" value={money(y.gstITC)}/><Row label="GST net snapshot" value={money(y.gstNet)} bold/><Row label="PST invoiced" value={money(y.pstCollected)}/><Row label="PST paid on expenses" value={money(y.pstPaid)}/></Card>
  <H2>Expenses by category</H2><Card>{Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=><Row key={k} label={k} value={money(v)}/>):<Small>No expenses entered yet.</Small>}</Card>
- <H2>Mileage & receivables</H2><Card><Row label="Business kilometres" value={`${y.km} km`}/><Row label="A/R outstanding" value={money(y.ar)}/></Card>
+ <H2>Mileage & receivables</H2><Card><Row label="Business kilometres" value={`${y.km} km`}/><Row label="Year’s invoices still unpaid" value={money(y.ar)}/></Card>
  <Card><Small>This is an operational tax summary. Before relying on the app as the only set of books, bank reconciliation, opening balances, asset/debt accounts, posting rules, and accountant-reviewed tax mappings need to be completed and tested.</Small></Card></>;
 }
 
 function More({state,setState,setModal,setTab,cloudStatus,cloudBusy}){
- return <><H1>More</H1><View style={styles.actions}><Action t="Business overview" f={()=>setTab("Home")}/><Action t="Clients" f={()=>setTab("Clients")}/><Action t="Jobs" f={()=>setTab("Jobs")}/><Action t="Mileage" f={()=>setTab("Mileage")}/><Action t="Tax & Reports" f={()=>setTab("Tax")}/><Action t="Backup" f={()=>setTab("Backup")}/><Action t="Assistant" f={()=>setModal({kind:"assistant"})}/></View>
+ return <><H1>More</H1><View style={styles.actions}><Action t="Payments" f={()=>setTab("Payments")}/><Action t="Clients" f={()=>setTab("Clients")}/><Action t="Jobs" f={()=>setTab("Jobs")}/><Action t="Mileage" f={()=>setTab("Mileage")}/><Action t="Tax & Reports" f={()=>setTab("Tax")}/><Action t="Backup" f={()=>setTab("Backup")}/><Action t="Assistant" f={()=>setModal({kind:"assistant"})}/></View>
  <H2>Business profiles</H2>{state.brands.map(b=><Card key={b.id}><View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{b.displayName}</Text><Small>{b.legalName}</Small><Small>GST/HST {b.gstNumber||"—"} · PST {b.pstNumber||"not entered"}</Small></View><Button title="Edit" kind="soft" small onPress={()=>setModal({kind:"brandEdit",id:b.id})}/></View></Card>)}
- <PricingDefaults state={state} setState={setState}/><H2>Pricing defaults</H2><Card><Row label="Your labour" value={`${money(state.settings.labourRate)}/hr`}/><Row label="Helper" value={`${money(state.settings.helperRate)}/hr`}/><Row label="Material markup" value={`${state.settings.defaultMaterialMarkupPct}%`}/><Row label="Mileage value" value={`${money(state.settings.mileageRate)}/km`}/></Card>
+ <PricingDefaults state={state} setState={setState}/>
  <H2>Catalog & vendors</H2><Card><Row label="Reusable products/services" value={String(state.catalog.length)}/><Row label="Vendors" value={String(state.vendors.length)}/><Small>Catalog stores selling price, internal cost, tax treatment and supplier separately so customer PDFs never expose your cost.</Small></Card>
- <H2>Banking</H2><Card><Text style={styles.cardTitle}>Secure bank feed adapter</Text><Small>The UI/data model is ready for imported bank transactions and reconciliation. A live Canadian bank connection requires a server-side banking provider and your consent; credentials will never be stored in the app source.</Small></Card>
- <CloudPanel state={state} setState={setState} cloudStatus={cloudStatus} cloudBusy={cloudBusy}/><BackupPanel state={state} setState={setState} cloudBusy={cloudBusy}/><H2>Backups & safety</H2><Card><Button title="Reset demo/local data" kind="danger" onPress={()=>Alert.alert("Reset app?","This deletes local app data.",[{text:"Cancel"},{text:"Reset",style:"destructive",onPress:async()=>{await resetState(); const x=await loadState();setState(x)}}])}/></Card>
+
+ <CloudPanel state={state} setState={setState} cloudStatus={cloudStatus} cloudBusy={cloudBusy}/><BackupPanel state={state} setState={setState} cloudBusy={cloudBusy}/>
  </>;
 }
 
 function PricingDefaults({state,setState}){
  const [rates,setRates]=useState({...state.settings});
- const save=()=>{const next={...state.settings};for(const key of ["labourRate","helperRate","mileageRate","defaultMaterialMarkupPct"]){const n=Number(rates[key]);if(!Number.isFinite(n)||n<0)return Alert.alert("Check rates","Enter positive rates or zero.");next[key]=n}setState({...state,settings:next});Alert.alert("Rates saved","Existing document prices stay as entered.")};
+ const save=()=>{const next={...state.settings};for(const key of ["labourRate","helperRate","mileageRate","defaultMaterialMarkupPct"]){const n=Number(rates[key]);if(!Number.isFinite(n)||n<0)return Alert.alert("Check rates","Enter positive rates or zero.");next[key]=n}setState(current=>({...current,settings:{...current.settings,...next}}));Alert.alert("Rates saved","Existing document prices stay as entered.")};
  return <><H2>Edit default rates</H2><Card>{[["labourRate","Hourly rate"],["helperRate","Helper hourly rate"],["mileageRate","Price per km"],["defaultMaterialMarkupPct","Material markup %"]].map(([key,label])=><Field key={key} label={label} value={String(rates[key]??0)} keyboardType="decimal-pad" onChangeText={v=>setRates({...rates,[key]:v})}/>)}<Button title="Save default rates" onPress={save}/></Card></>;
 }
 
 function CloudPanel({state,setState,cloudStatus,cloudBusy}){
+ const latestState=useRef(state);latestState.current=state;
  const [email,setEmail]=useState(""),[password,setPassword]=useState(""),[user,setUser]=useState(null),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
  useEffect(()=>{let active=true;cloud.auth.getSession().then(({data})=>{if(active)setUser(data.session?.user||null)});const {data:{subscription}}=cloud.auth.onAuthStateChange((_event,session)=>setUser(session?.user||null));return()=>{active=false;subscription.unsubscribe()}},[]);
  const run=async(fn)=>{setBusy(true);try{await fn()}catch(error){setStatus(String(error.message||error));Alert.alert("Cloud action failed",String(error.message||error))}finally{setBusy(false)}};
  const login=()=>run(async()=>{const {error}=await cloud.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;setPassword("");setStatus("Signed in. Assistant drafts will appear automatically in Invoices or Estimates.")});
  const signup=()=>run(async()=>{const {data,error}=await cloud.auth.signUp({email:email.trim(),password});if(error)throw error;setPassword("");setStatus(data.session?"Account created and signed in.":"Check your email to confirm your account, then sign in.")});
  const backup=()=>{if(cloudBusy)return;run(async()=>{await backupState(state);setStatus("Native app backup saved.")});};
- const restore=()=>{if(cloudBusy||state.cloudBackupUserId||cloudStatus==="Saving cloud backup…")return Alert.alert("Turn off automatic backup first","Wait until the save finishes before restoring.");Alert.alert("Restore cloud backup?","This replaces the records currently on this device. Existing prototype records are stored separately.",[{text:"Cancel",style:"cancel"},{text:"Restore",onPress:()=>run(async()=>{const restored=await restoreState();await saveState(restored);setState(restored);setStatus("Native app backup restored.")})}]);};
- return <><H2>Cloud account</H2><Card>{user?<><Small>Signed in as {user.email}</Small><Small>{cloudStatus}</Small><View style={{height:10}}/><Button title={state.cloudBackupUserId===user.id?"Turn off automatic backup":"Turn on automatic backup"} kind="soft" disabled={busy} onPress={()=>{if(state.cloudBackupUserId===user.id)setState({...state,cloudBackupUserId:null});else Alert.alert("Enable automatic backup?","The records on this device will replace this account’s native cloud backup. Restore an existing backup first if you need it.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>setState({...state,cloudBackupUserId:user.id})}])}}/><View style={{height:12}}/><Button title="Back up to cloud" disabled={busy} onPress={()=>Alert.alert("Back up this device?","This replaces your current native cloud backup. If your records are still on another device, restore or import them here first.",[{text:"Cancel",style:"cancel"},{text:"Back up",onPress:backup}])}/><View style={{height:10}}/><Button title="Restore cloud backup" kind="soft" disabled={busy} onPress={restore}/><View style={{height:10}}/><Button title="Sign out" kind="soft" disabled={busy} onPress={()=>run(async()=>{setState({...state,cloudBackupUserId:null});const {error}=await cloud.auth.signOut();if(error)throw error;setStatus("Signed out. Local app records remain on this device.")})}/></>:<><Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address"/><Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"/><Button title="Sign in" disabled={busy} onPress={login}/><View style={{height:10}}/><Button title="Create account" kind="soft" disabled={busy} onPress={signup}/></>}{status?<Small style={{marginTop:12}}>{status}</Small>:null}<Small style={{marginTop:12}}>Assistant drafts download automatically while signed in. They remain drafts until you review them. Automatic backup is separate; restoring a full backup is manual.</Small></Card></>;
+ const restore=()=>{if(cloudBusy||state.cloudBackupUserId||cloudStatus==="Saving cloud backup…")return Alert.alert("Turn off automatic backup first","Wait until the save finishes before restoring.");Alert.alert("Restore cloud backup?","This replaces the records currently on this device. A recovery copy is kept on this device.",[{text:"Cancel",style:"cancel"},{text:"Restore",onPress:()=>run(async()=>{const restored=await restoreState();await preserveRecoveryCopy(latestState.current);await saveState(restored);setState(restored);setStatus("Native app backup restored.")})}]);};
+ return <><H2>Cloud account</H2><Card>{user?<><Small>Signed in as {user.email}</Small><Small>{cloudStatus}</Small><View style={{height:10}}/><Button title={state.cloudBackupUserId===user.id?"Turn off automatic backup":"Turn on automatic backup"} kind="soft" disabled={busy} onPress={()=>{if(state.cloudBackupUserId===user.id)setState(current=>({...current,cloudBackupUserId:null}));else Alert.alert("Enable automatic backup?","The records on this device will replace this account’s native cloud backup. Restore an existing backup first if you need it.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>setState(current=>({...current,cloudBackupUserId:user.id}))}])}}/><View style={{height:12}}/><Button title="Back up to cloud" disabled={busy} onPress={()=>Alert.alert("Back up this device?","This replaces your current native cloud backup. If your records are still on another device, restore or import them here first.",[{text:"Cancel",style:"cancel"},{text:"Back up",onPress:backup}])}/><View style={{height:10}}/><Button title="Restore cloud backup" kind="soft" disabled={busy} onPress={restore}/><View style={{height:10}}/><Button title="Sign out" kind="soft" disabled={busy} onPress={()=>run(async()=>{setState(current=>({...current,cloudBackupUserId:null}));const {error}=await cloud.auth.signOut();if(error)throw error;setStatus("Signed out. Local app records remain on this device.")})}/></>:<><Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address"/><Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"/><Button title="Sign in" disabled={busy} onPress={login}/><View style={{height:10}}/><Button title="Create account" kind="soft" disabled={busy} onPress={signup}/></>}{status?<Small style={{marginTop:12}}>{status}</Small>:null}<Small style={{marginTop:12}}>Assistant drafts download automatically while signed in. They remain drafts until you review them. Automatic backup is separate; restoring a full backup is manual.</Small></Card></>;
 }
 
 function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
  const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",documentPreview:"Preview",expense:"Add expense",mileage:"Log mileage",job:"New job",jobProgress:"Update job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
- return <Modal transparent animationType="slide" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.back}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{padding:10}}><Text style={{fontWeight:"800",color:C.ink}}>Close</Text></TouchableOpacity></View>{modal.kind==="doc"?<DocForm state={state} setState={setState} type={modal.type} existing={state.documents.find(d=>d.id===modal.id)} close={close}/>:<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:40}}>
+ return <Modal transparent animationType="slide" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.back}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={modal.kind==="documentPreview"?()=>setModal({kind:"document",id:modal.id}):close} style={{padding:10}}><Text style={{fontWeight:"800",color:C.ink}}>Close</Text></TouchableOpacity></View>{modal.kind==="doc"?<DocForm state={state} setState={setState} type={modal.type} existing={state.documents.find(d=>d.id===modal.id)} close={close}/>:<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:40}}>
   {modal.kind==="customer"&&<CustomerForm state={state} setState={setState} id={modal.id} close={close}/>}
   {modal.kind==="brand"&&<BrandPicker state={state} setState={setState} close={close}/>}
   {modal.kind==="document"&&state.documents.some(d=>d.id===modal.id)&&<DocumentCard invoiceLinks={invoiceLinks} d={state.documents.find(d=>d.id===modal.id)} state={state} setState={setState} setModal={setModal} close={close}/>}
@@ -309,34 +325,47 @@ function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
 function BrandPicker({state,setState,close}){return <>{state.brands.map(b=><TouchableOpacity accessibilityRole="button" accessibilityLabel={b.displayName} key={b.id} style={styles.pickCard} onPress={()=>{setState(current=>({...current,activeBrandId:b.id}));close()}}><Image source={brandLogo(b)} style={styles.pickLogo} resizeMode="contain"/><View style={{flex:1}}><Text style={styles.cardTitle}>{b.displayName}</Text><Small>{b.division}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</>}
 
 function DocForm({state,setState,type,close,existing}){
- const activeJobs=state.jobs.filter(j=>j.brandId===state.activeBrandId);
+ const editingBrandId=existing?.brandId||state.jobs.find(j=>j.id===existing?.jobId)?.brandId||state.activeBrandId;
+ const activeJobs=state.jobs.filter(j=>j.brandId===editingBrandId);
  const [jobId,setJobId]=useState(existing?.jobId||""),[title,setTitle]=useState(existing?.title||""),[notes,setNotes]=useState(existing?.notes??state.brands.find(b=>b.id===state.activeBrandId)?.defaultMessage??""),[contacts,setContacts]=useState((existing?.contacts||[]).map(c=>[c.name,c.role,c.email].filter(Boolean).join(" — ")).join("\n"));
  const [items,setItems]=useState(existing?.items?.map(i=>({...i,qty:String(i.qty),unitPrice:String(i.unitPrice),internalCost:String(i.internalCost||0)}))||[{id:"1",description:"",qty:"1",unit:"ea",unitPrice:"",internalCost:"0",taxCode:"GST",notes:""}]);
  const [details,setDetails]=useState({}),[jobPicker,setJobPicker]=useState(false),[jobQuery,setJobQuery]=useState(""),[previewOpen,setPreviewOpen]=useState(false);
- const [photos,setPhotos]=useState(existing?.photos||[]),[plan,setPlan]=useState(existing?.paymentPlan||[100]),[customPlan,setCustomPlan]=useState(""),[deposit,setDeposit]=useState(String(existing?.depositPct??(type==="estimate"?50:0)));
+ const initialPlan=existing?.paymentPlan||[100];
+ const presets=[[100],[50,50],[35,35,30],[50,40,10]];
+ const [photos,setPhotos]=useState(existing?.photos||[]),[plan,setPlan]=useState(presets.some(p=>JSON.stringify(p)===JSON.stringify(initialPlan))?initialPlan:null),[customPlan,setCustomPlan]=useState(initialPlan.join("/")),[deposit,setDeposit]=useState(String(existing?.depositPct??(type==="estimate"?50:0)));
+ const [depositMode,setDepositMode]=useState(false),[depositDollars,setDepositDollars]=useState("");
+ const [paymentTerms,setPaymentTerms]=useState(existing?.paymentTerms??"");
  const job=state.jobs.find(j=>j.id===jobId);
  const selectedCustomer=state.customers.find(c=>c.id===job?.customerId);
  const [jobName,setJobName]=useState(job?.name||""),[client,setClient]=useState(existing?.billTo?.name||selectedCustomer?.name||""),[email,setEmail]=useState(existing?.billTo?.email||selectedCustomer?.email||""),[phone,setPhone]=useState(existing?.billTo?.phone||selectedCustomer?.phone||""),[address,setAddress]=useState(existing?.billTo?.address||selectedCustomer?.address||""),[taxInclusive,setTaxInclusive]=useState(existing?.taxInclusive||false),[dueDate,setDueDate]=useState(existing?.dueDate||""),[lateFeeEnabled,setLateFeeEnabled]=useState(existing?.lateFeeEnabled||false),[lateFeeRate,setLateFeeRate]=useState(String(existing?.lateFeeRate??2)),[paymentInstructions,setPaymentInstructions]=useState(existing?.paymentInstructions??state.brands.find(b=>b.id===state.activeBrandId)?.defaultPaymentInstructions??""),[taxExemptNumber,setTaxExemptNumber]=useState(existing?.taxExemptNumber||"");
  const importContact=async()=>{try{const c=await Contact.presentPicker();if(!c)return;const [name,emails,phones,addresses]=await Promise.all([c.getFullName(),c.getEmails(),c.getPhones(),c.getAddresses()]);setClient(name);setEmail(emails[0]?.address||"");setPhone(phones[0]?.number||"");const a=addresses[0];setAddress(a?[a.street,a.city,a.state||a.region,a.postcode,a.country].filter(Boolean).join(", "):"")}catch(e){Alert.alert("Contact import",String(e.message||e))}};
  const update=(id,key,value)=>setItems(items.map(i=>i.id===id?{...i,[key]:value}:i));
- const chooseJob=id=>{setJobId(id);const j=state.jobs.find(x=>x.id===id);const c=state.customers.find(x=>x.id===j?.customerId);setJobName(j?.name||"");setClient(c?.name||"");setEmail(c?.email||"");setPhone(c?.phone||"");setAddress(c?.address||"");setItems(items.map(i=>({...i,taxCode:j?.taxProfile||"GST"})))};
- const draft={...existing,id:existing?.id||"preview",type,number:existing?.number||nextDocumentNumber(state,type),jobId,brandId:existing?.brandId||state.activeBrandId,billTo:{name:client.trim(),email:email.trim(),phone,address},photos,taxInclusive,dueDate,lateFeeEnabled,lateFeeRate:Number(lateFeeRate),paymentInstructions,taxExemptNumber,status:existing?.status||"draft",date:existing?.date||today(),depositPct:Number(deposit),paymentPlan:plan===null?customPlan.split(/[\s,\/]+/).filter(Boolean).map(Number):plan,title:title||items[0]?.description||"",notes,contacts:contacts.split("\n").filter(x=>x.trim()).map((line,index)=>{const p=line.split(/\s+[—-]\s+/);return {...(existing?.contacts?.[index]||{}),name:p[0]||"",role:p.length>2?p[1]:"",email:p.length>1?p[p.length-1]:""}}),items:items.map(i=>({...i,qty:Number(i.qty)||0,unitPrice:Number(i.unitPrice)||0,internalCost:Number(i.internalCost)||0})),payments:existing?.payments||[]};
+ const chooseJob=id=>{setJobId(id);const j=state.jobs.find(x=>x.id===id);const c=state.customers.find(x=>x.id===j?.customerId);setJobName(j?.name||"");setClient(c?.name||"");setEmail(c?.email||"");setPhone(c?.phone||"");setAddress(c?.address||"");if(!existing)setItems(items.map(i=>({...i,taxCode:j?.taxProfile||"GST"})))};
+ const draft={...existing,id:existing?.id||"preview",type,number:existing?.number||nextDocumentNumber(state,type),jobId,brandId:existing?.brandId||state.jobs.find(j=>j.id===existing?.jobId)?.brandId||state.activeBrandId,billTo:{name:client.trim(),email:email.trim(),phone,address},photos,taxInclusive,dueDate,lateFeeEnabled,lateFeeRate:Number(lateFeeRate),paymentInstructions,paymentTerms:paymentTerms||undefined,taxExemptNumber,status:existing?.status||"draft",date:existing?.date||today(),depositPct:Number(deposit),paymentPlan:plan===null?customPlan.split(/[\s,\/]+/).filter(Boolean).map(Number):plan,title:title||items[0]?.description||"",notes,contacts:contacts.split("\n").filter(x=>x.trim()).map((line,index)=>{const p=line.split(/\s+[—-]\s+/);return {...(existing?.contacts?.[index]||{}),name:p[0]||"",role:p.length>2?p[1]:"",email:p.length>1?p[p.length-1]:""}}),items:items.map(i=>({...i,qty:Number(i.qty)||0,unitPrice:Number(i.unitPrice)||0,internalCost:Number(i.internalCost)||0})),payments:existing?.payments||[]};
+ const baseTotal=documentTotals(draft,state.settings).total;
+ if(depositMode&&baseTotal>0&&Number(depositDollars)>0&&Number(depositDollars)<baseTotal){
+  const pct=100*Number(depositDollars)/baseTotal;draft.depositPct=pct;draft.paymentPlan=[pct,100-pct];
+ }
  const liveTotals=documentTotals(draft,state.settings);
  const save=()=>{
   if(!client.trim()||(!job&&!jobName.trim()))return Alert.alert("Enter a client and job name");
-  if(items.some(i=>!i.description.trim()||!Number.isFinite(Number(i.qty))||Number(i.qty)<=0||!i.unitPrice.trim()||!Number.isFinite(Number(i.unitPrice))||Number(i.unitPrice)<0))return Alert.alert("Check line items","Each line needs a description, positive quantity and a valid price.");
-  let paymentPlan=plan;if(plan===null){paymentPlan=customPlan.split(/[\s,\/]+/).filter(Boolean).map(Number)}
+  if(items.some(i=>!i.description.trim()||!Number.isFinite(Number(i.qty))||Number(i.qty)<=0||!i.unitPrice.trim()||!Number.isFinite(Number(i.unitPrice))||Number(i.unitPrice)<0||!Number.isFinite(Number(i.internalCost))||Number(i.internalCost)<0))return Alert.alert("Check line items","Each line needs a description, positive quantity and a valid price.");
+  if(depositMode&&(!Number.isFinite(Number(depositDollars))||Number(depositDollars)<=0||Number(depositDollars)>=baseTotal||round2(Number(depositDollars))!==Number(depositDollars)))return Alert.alert("Check deposit","Enter an exact dollar amount greater than zero and less than the total.");
+  const paymentPlan=draft.paymentPlan;
   if(!paymentPlan?.length||paymentPlan.some(n=>!Number.isFinite(n)||n<=0)||Math.abs(paymentPlan.reduce((a,b)=>a+b,0)-100)>.001)return Alert.alert("Check payment plan","Percentages must be positive and add up to 100.");
-  if(dueDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)||!Number.isFinite(Date.parse(dueDate))))return Alert.alert("Check due date","Use YYYY-MM-DD.");
+  if(dueDate&&!validDate(dueDate))return Alert.alert("Check due date","Use YYYY-MM-DD.");
   if(!Number.isFinite(Number(lateFeeRate))||Number(lateFeeRate)<0)return Alert.alert("Check late fee rate");
-  if(!Number.isFinite(Number(deposit))||Number(deposit)<0||Number(deposit)>100)return Alert.alert("Check deposit","Enter a percentage from 0 to 100.");
+  if(!depositMode&&(!Number.isFinite(Number(deposit))||Number(deposit)<0||Number(deposit)>100))return Alert.alert("Check deposit","Enter a percentage from 0 to 100.");
+  if(existing&&liveTotals.total<liveTotals.paid)return Alert.alert("Check total","The invoice total cannot be lower than payments already recorded.");
   setState(current=>{
   const customers=[...current.customers],jobs=[...current.jobs];
   let savedCustomer=job?customers.find(c=>c.id===job.customerId):customers.find(c=>c.name.trim().toLowerCase()===client.trim().toLowerCase());
   if(!savedCustomer){savedCustomer={id:String(Date.now())+"c",name:client.trim(),email,phone,address,notes:""};customers.push(savedCustomer)}
-  let savedJob=job;if(!savedJob){savedJob={id:String(Date.now())+"j",customerId:savedCustomer.id,brandId:state.activeBrandId,name:jobName.trim(),status:"active",taxProfile:items[0].taxCode,notes:"",site:"",budget:0};jobs.push(savedJob)}
+  let savedJob=job;if(!savedJob){savedJob={id:String(Date.now())+"j",customerId:savedCustomer.id,brandId:editingBrandId,name:jobName.trim(),status:"active",taxProfile:items[0].taxCode,notes:"",site:"",budget:0};jobs.push(savedJob)}
   const billTo={name:client.trim(),email:email.trim(),phone,address};
-  const document={...draft,id:existing?.id||String(Date.now()),number:existing?.number||nextDocumentNumber(current,type),jobId:savedJob.id,brandId:savedJob.brandId,paymentPlan,billTo};
+  const currentDoc=existing&&current.documents.find(d=>d.id===existing.id);
+  const document={...draft,id:existing?.id||String(Date.now()),number:existing?.number||nextDocumentNumber(current,type),jobId:savedJob.id,brandId:editingBrandId,paymentPlan,billTo,gstRate:draft.gstRate??current.settings.gstRate,pstRate:draft.pstRate??current.settings.pstRate,payments:currentDoc?.payments||draft.payments,status:currentDoc?.status||draft.status};
+  if(document.type==="invoice"&&!["draft","void"].includes(document.status)){const total=documentTotals(document,current.settings);document.status=total.balance<=0?"paid":total.paid>0?"partial":"sent";}
   return {...current,customers,jobs,documents:existing?current.documents.map(d=>d.id===existing.id?document:d):[...current.documents,document]};});close();
  };
  if(previewOpen)return <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:20}}><DraftPreview state={state} draft={draft} close={()=>setPreviewOpen(false)}/></ScrollView>;
@@ -352,7 +381,7 @@ function DocForm({state,setState,type,close,existing}){
  <Button title="Import from phone contacts" kind="soft" onPress={importContact}/>
  <View style={{height:10}}/><Field label="Primary email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"/><Field label="Client phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/><Field label="Client address" value={address} onChangeText={setAddress}/>
  </Card>
- <H2>Document details</H2><Card><Field label="Document title" value={title} onChangeText={setTitle}/><Field label="Due date (YYYY-MM-DD)" value={dueDate} onChangeText={setDueDate}/><View style={styles.wrap}><Chip text="Tax added" active={!taxInclusive} onPress={()=>setTaxInclusive(false)}/><Chip text="Tax included in prices" active={taxInclusive} onPress={()=>setTaxInclusive(true)}/></View></Card>
+ <H2>Document details</H2><Card><Field label="Document title" value={title} onChangeText={setTitle}/><Field label="Invoice due date (YYYY-MM-DD)" value={dueDate} onChangeText={setDueDate}/><View style={styles.wrap}><Chip text="Tax added" active={!taxInclusive} onPress={()=>setTaxInclusive(false)}/><Chip text="Tax included in prices" active={taxInclusive} onPress={()=>setTaxInclusive(true)}/></View></Card>
  <H2>Items</H2>
  {items.map((i,index)=><Card key={i.id}><Text style={[styles.cardTitle,{marginBottom:12}]}>Item {index+1}</Text>
  <Field label="Description" value={i.description} onChangeText={v=>update(i.id,"description",v)}/>
@@ -367,12 +396,14 @@ function DocForm({state,setState,type,close,existing}){
  <View style={styles.wrap}>{["GST","GST_PST","PST","EXEMPT"].map(t=><Chip key={t} text={t==="GST_PST"?"GST + PST":t} active={i.taxCode===t} onPress={()=>update(i.id,"taxCode",t)}/>)}</View>
  {items.length>1&&<Button title="Remove line" kind="danger" onPress={()=>setItems(items.filter(x=>x.id!==i.id))}/>}</Card>)}
  <Button title="Add line" kind="soft" onPress={()=>setItems([...items,{id:String(Date.now()),description:"",qty:"1",unit:"ea",unitPrice:"",internalCost:"0",notes:"",taxCode:job?.taxProfile||"GST"}])}/>
- <H2>Payment plan</H2><Card><View style={styles.wrap}>{[[100],[50,50],[35,35,30],[50,40,10]].map(p=><Chip key={p.join("/")} text={p.join("/")} active={JSON.stringify(plan)===JSON.stringify(p)} onPress={()=>setPlan(p)}/>)}<Chip text="Custom" active={plan===null} onPress={()=>{setCustomPlan((plan||[100]).join("/"));setPlan(null)}}/></View>
- {plan===null&&<Field label="Payment percentages" value={customPlan} placeholder="50/40/10" onChangeText={setCustomPlan}/>}
+ <H2>Payment plan</H2><Card><View style={styles.wrap}>{presets.map(p=><Chip key={p.join("/")} text={p.join("/")} active={!depositMode&&JSON.stringify(plan)===JSON.stringify(p)} onPress={()=>{setDepositMode(false);setPlan(p);setDeposit(String(p.length>1?p[0]:0))}}/>)}<Chip text="Custom %" active={!depositMode&&plan===null} onPress={()=>{setDepositMode(false);setCustomPlan((draft.paymentPlan||[100]).join("/"));setPlan(null)}}/><Chip text="Deposit amount" active={depositMode} onPress={()=>{setDepositDollars(String(round2(baseTotal*Number(deposit||0)/100)||""));setDepositMode(true)}}/></View>
+ {depositMode?<Field label="Deposit amount ($)" value={depositDollars} keyboardType="decimal-pad" onChangeText={setDepositDollars}/>:plan===null&&<Field label="Payment percentages" value={customPlan} placeholder="50/40/10" onChangeText={v=>{setCustomPlan(v);const first=Number(v.split(/[\s,\/]+/)[0]);if(Number.isFinite(first))setDeposit(String(first===100?0:first))}}/>}
+ {depositMode&&baseTotal>0&&<Row label="Balance after deposit" value={money(Math.max(0,baseTotal-Number(depositDollars||0)))}/>}
  {type==="invoice"&&<><View style={styles.wrap}><Chip text={lateFeeEnabled?"Late fee on":"Late fee off"} active={lateFeeEnabled} onPress={()=>setLateFeeEnabled(!lateFeeEnabled)}/></View>{lateFeeEnabled&&<Field label="Late fee % per 30 days overdue" value={lateFeeRate} keyboardType="decimal-pad" onChangeText={setLateFeeRate}/>}</>}
  <Field label="Tax exemption reference (if applicable)" value={taxExemptNumber} onChangeText={setTaxExemptNumber}/>
  <Field label="Payment instructions" value={paymentInstructions} multiline onChangeText={setPaymentInstructions}/>
- <Field label="Deposit requested %" value={deposit} keyboardType="decimal-pad" onChangeText={setDeposit}/>
+ { !depositMode&&<Field label="Deposit included in schedule (%)" value={deposit} keyboardType="decimal-pad" onChangeText={setDeposit}/>}
+ <Field label="Payment terms (optional override)" value={paymentTerms} multiline onChangeText={setPaymentTerms}/>
  </Card><H2>Photos</H2><Button title="Attach photo" kind="soft" onPress={async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setPhotos([...photos,await keepPhoto(r.assets[0].uri)])}catch(e){Alert.alert("Photo",String(e.message||e))}}}/>{photos.map((uri,index)=><View key={uri} style={{marginTop:10}}><Image source={{uri}} style={{height:160,width:"100%"}} resizeMode="contain"/><Button title="Remove photo" kind="soft" small onPress={()=>setPhotos(photos.filter((_,i)=>i!==index))}/></View>)}
  <Field label="Additional contacts" value={contacts} multiline placeholder="Name — Role — email" onChangeText={setContacts}/>
  <Field label="Document notes" value={notes} multiline onChangeText={setNotes}/>
@@ -386,7 +417,7 @@ function DocForm({state,setState,type,close,existing}){
 function DraftPreview({state,draft,close,saved=false}){
  const brand=customerFacingBrand(state.brands.find(b=>b.id===draft.brandId)),t=documentTotals(draft,state.settings);
  const job=state.jobs.find(j=>j.id===draft.jobId),customer=draft.billTo||state.customers.find(c=>c.id===job?.customerId)||{};
- const stageRows=paymentStages(draft,t.total);
+ const payment=paymentPresentation(draft,t,brand);
  const [busy,setBusy]=useState(false);
  const perform=async action=>{setBusy(true);try{await action(state,draft)}catch(error){Alert.alert("PDF",String(error.message||error))}finally{setBusy(false)}};
  return <>
@@ -396,19 +427,18 @@ function DraftPreview({state,draft,close,saved=false}){
    <Image source={brandLogo(brand)} style={styles.previewLogo} resizeMode="contain"/>
    <Text style={styles.cardTitle}>{brand.displayName}</Text>
    {[brand.email,brand.phone,brand.website,brand.gstNumber?"GST/HST: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}
-   <H1>{labelType(draft.type)}</H1><Small>{draft.number} · {draft.date}{draft.dueDate?" · Due "+draft.dueDate:""}</Small>
+   <H1>{labelType(draft.type)}</H1><Small>{draft.number} · {draft.date}{draft.dueDate?" · "+payment.dueDateLabel+" "+draft.dueDate:""}</Small>
    <H2>Bill to</H2><Text style={styles.cardTitle}>{customer.name||"Client not entered"}</Text>{[customer.email,customer.phone,customer.address].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}{(draft.contacts||[]).map((contact,index)=><Small key={index}>{[contact.name,contact.role,contact.email].filter(Boolean).join(" · ")}</Small>)}
    <H2>{draft.title||"Items"}</H2>
    {!!draft.notes&&<Small>{draft.notes}</Small>}
    {(draft.items||[]).map((item,index)=><View key={item.id||index} style={styles.previewLine}><View style={{flex:1,minWidth:0}}><Text style={styles.cardTitle}>{item.description||"Item"}</Text><Small>{item.qty} {item.unit} × {money(item.unitPrice)} · {item.taxCode||"EXEMPT"}</Small>{!!item.notes&&<Small>{item.notes}</Small>}</View><Text style={styles.rowAmount}>{money(item.qty*item.unitPrice)}</Text></View>)}
    <Row label="Subtotal" value={money(t.subtotal)}/><Row label="GST" value={money(t.gst)}/><Row label="PST" value={money(t.pst)}/><Row label="Total" value={money(t.total)} bold/>
-   {draft.type==="invoice"&&<><Row label="Paid" value={money(t.paid)}/><Row label="Total remaining" value={money(t.balance)} bold/><Row label={"Payment "+t.stage+" due now"} value={money(t.dueNow)}/>{t.lateFee>0&&<Row label="Late fee" value={money(t.lateFee)}/>}</>}
+   {draft.type==="invoice"&&(t.paid>0||t.lateFee>0)&&<><Row label="Paid" value={money(t.paid)}/>{t.lateFee>0&&<Row label="Late fee" value={money(t.lateFee)}/>}<Row label="Balance remaining" value={money(t.balance)} bold/>{t.paid>0&&payment.multiple&&t.dueNow>0&&<Row label="Next payment remaining" value={money(t.dueNow)}/>}</>}
    {!!draft.taxExemptNumber&&<Small>Tax exemption reference: {draft.taxExemptNumber}</Small>}
-   <H2>Payment terms</H2>
-   {stageRows.map((stage,index)=><Row key={index} label={"Payment "+(index+1)+" · "+stage.percent} value={money(stage.amount)}/>)}
-   {!!draft.depositPct&&<Row label={"Deposit requested · "+paymentPercent(draft.depositPct)} value={money(depositAmount(draft,t.total))}/>}
-   {!!brand.defaultPaymentTerms&&<Small style={{marginTop:10}}>{brand.defaultPaymentTerms}</Small>}
-   {!!(draft.paymentInstructions??brand.defaultPaymentInstructions)&&<><H2>Payment instructions</H2><Small>{draft.paymentInstructions??brand.defaultPaymentInstructions}</Small></>}
+   {!!payment.rows.length&&<><H2>Payment schedule</H2>{payment.rows.map((stage,index)=><Row key={index} label={stage.label} value={money(stage.amount)}/>)}</>}
+   {!!payment.separateDeposit&&<Row label="Separate deposit requested" value={money(payment.separateDeposit)}/>}
+   {!!payment.terms&&<Small style={{marginTop:10}}>{payment.terms}</Small>}
+   {!!payment.instructions&&<><H2>Payment instructions</H2><Small>{payment.instructions}</Small></>}
    {(draft.photos||[]).map((uri,index)=><Image key={index} source={{uri}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>)}
   </Card>
  </>;
@@ -418,7 +448,7 @@ function ExpenseForm({state,setState,close}){
  const [vendor,setVendor]=useState(""),[jobId,setJobId]=useState(""),[cat,setCat]=useState(""),[net,setNet]=useState(""),[gst,setGst]=useState(""),[pst,setPst]=useState(""),[receipt,setReceipt]=useState(null);
  const categoryChosen=useRef(false);
  const changeVendor=value=>{setVendor(value);if(!categoryChosen.current)setCat(suggestCategory(value));};
- const pick=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setReceipt(await keepPhoto(r.assets[0].uri))};
+ const pick=async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setReceipt(await keepPhoto(r.assets[0].uri))}catch(error){Alert.alert("Receipt photo",String(error.message||error))}};
  const save=()=>{if(!vendor.trim()||!cat||!Number.isFinite(Number(net))||Number(net)<=0||[gst,pst].some(v=>v!==""&&(!Number.isFinite(Number(v))||Number(v)<0)))return Alert.alert("Check expense","Enter a supplier, category and valid amounts.");setState(current=>({...current,expenses:[...current.expenses,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,vendor:vendor.trim(),jobId,category:cat,netAmount:Number(net),gst:Number(gst)||0,pst:Number(pst)||0,receiptUri:receipt,businessUse:true}]}));close()};
  return <><Field label="Vendor / description" value={vendor} onChangeText={changeVendor}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General" active={!jobId} onPress={()=>setJobId("")}/>{state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View>
  <Text style={s.label}>Category</Text><View style={styles.wrap}>{EXPENSE_CATEGORIES.map(x=><Chip key={x} text={x} active={cat===x} onPress={()=>{categoryChosen.current=true;setCat(x)}}/>)}</View>
@@ -426,15 +456,15 @@ function ExpenseForm({state,setState,close}){
  <Button title={receipt?"Receipt attached":"Attach receipt photo"} kind="soft" onPress={pick}/><View style={{height:10}}/><Button title="Save expense" onPress={save}/></>;
 }
 function MileageForm({state,setState,close,prefill}){
- const [km,setKm]=useState(prefill?String(prefill):""),[jobId,setJobId]=useState(state.jobs[0]?.id||""),[purpose,setPurpose]=useState("Job travel");
- const save=()=>{if(!Number(km))return Alert.alert("Enter kilometres");setState({...state,mileage:[...state.mileage,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,km:Number(km),jobId,purpose}]});close()};
- return <><Field label="Kilometres" value={km} onChangeText={setKm} keyboardType="decimal-pad"/><Field label="Purpose" value={purpose} onChangeText={setPurpose}/><Text style={s.label}>Job</Text><View style={styles.wrap}>{state.jobs.map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View><Button title="Save trip" onPress={save}/></>;
+ const [km,setKm]=useState(prefill?String(prefill):""),[jobId,setJobId]=useState(""),[purpose,setPurpose]=useState("Job travel");
+ const save=()=>{if(!Number.isFinite(Number(km))||Number(km)<=0)return Alert.alert("Enter positive kilometres");setState(current=>({...current,mileage:[...current.mileage,{id:String(Date.now()),date:today(),brandId:state.activeBrandId,km:Number(km),jobId,purpose:purpose.trim()||"Job travel"}]}));close()};
+ return <><Field label="Kilometres" value={km} onChangeText={setKm} keyboardType="decimal-pad"/><Field label="Purpose" value={purpose} onChangeText={setPurpose}/><Text style={s.label}>Job</Text><View style={styles.wrap}><Chip text="General business" active={!jobId} onPress={()=>setJobId("")}/>{scopedRecords(state).jobs.map(j=><Chip key={j.id} text={j.name} active={jobId===j.id} onPress={()=>setJobId(j.id)}/>)}</View><Button title="Save trip" onPress={save}/></>;
 }
 function JobForm({state,setState,close}){
  const [email,setEmail]=useState(""),[phone,setPhone]=useState(""),[address,setAddress]=useState(""),[sourceContactId,setSourceContactId]=useState(null);
  const importContact=async()=>{try{const c=await Contact.presentPicker();if(!c)return;const [name,emails,phones,addresses]=await Promise.all([c.getFullName(),c.getEmails(),c.getPhones(),c.getAddresses()]);setCustomer(name);setEmail(emails[0]?.address||"");setPhone(phones[0]?.number||"");const a=addresses[0];setAddress(a?[a.street,a.city,a.state||a.region,a.postcode,a.country].filter(Boolean).join(", "):"");setSourceContactId(c.id)}catch(error){Alert.alert("Contact import unavailable",String(error.message||error))}};
  const [name,setName]=useState(""),[customer,setCustomer]=useState(""),[brandId,setBrandId]=useState(state.activeBrandId),[taxProfile,setTaxProfile]=useState("GST");
- const save=()=>{if(!name||!customer)return Alert.alert("Enter a job and customer");const cid=String(Date.now())+"c",jid=String(Date.now())+"j";setState({...state,customers:[...state.customers,{id:cid,name:customer,email,phone,address,sourceContactId,notes:""}],jobs:[...state.jobs,{id:jid,customerId:cid,brandId,name,status:"active",taxProfile,site:"",notes:"",budget:0,startDate:today()}]});close()};
+ const save=()=>{if(!name.trim()||!customer.trim())return Alert.alert("Enter a job and customer");const cid=String(Date.now())+"c",jid=String(Date.now())+"j";setState(current=>({...current,customers:[...current.customers,{id:cid,name:customer.trim(),email,phone,address,sourceContactId,notes:""}],jobs:[...current.jobs,{id:jid,customerId:cid,brandId,name:name.trim(),status:"active",taxProfile,site:"",notes:"",budget:0,startDate:today()}]}));close()};
  return <><Field label="Job name" value={name} onChangeText={setName} placeholder="e.g. Smith deck"/><Button title="Import from phone contacts" kind="soft" onPress={importContact}/><Field label="Customer" value={customer} onChangeText={setCustomer}/><Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"/><Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/><Field label="Address" value={address} onChangeText={setAddress} multiline/><Text style={s.label}>Business</Text><View style={styles.wrap}>{state.brands.map(b=><Chip key={b.id} text={b.displayName} active={brandId===b.id} onPress={()=>setBrandId(b.id)}/>)}</View><Text style={s.label}>Tax profile</Text><View style={styles.wrap}>{["GST","GST_PST","EXEMPT"].map(x=><Chip key={x} text={x==="GST_PST"?"GST + PST":x} active={taxProfile===x} onPress={()=>setTaxProfile(x)}/>)}</View><Button title="Create job" onPress={save}/></>;
 }
 function JobProgressForm({state,setState,job,close}){
@@ -448,26 +478,27 @@ function AssistantForm({state,setState,close}){
  const [cmd,setCmd]=useState(""),[preview,setPreview]=useState(null);
  const parse=()=>{
   const lc=cmd.toLowerCase();
-  const job=state.jobs.find(j=>lc.includes(j.name.toLowerCase().split("—")[0].trim()) || lc.includes(state.customers.find(c=>c.id===j.customerId)?.name.toLowerCase()));
+  const matches=scopedRecords(state).jobs.filter(j=>[j.name,state.customers.find(c=>c.id===j.customerId)?.name].some(value=>value?.trim()&&lc.includes(value.toLowerCase().split("—")[0].trim())));
+  const job=matches.length===1?matches[0]:null;
   const amt=(cmd.match(/\$?\s*([\d,]+(?:\.\d{1,2})?)/)||[])[1];
-  if(lc.includes("invoice")&&job&&amt){setPreview({kind:"invoice",job,amount:Number(amt.replace(",",""))});return}
+  if(lc.includes("invoice")&&job&&amt){setPreview({kind:"invoice",job,amount:Number(amt.replace(/,/g,""))});return}
   setPreview({kind:"note",text:"The local parser only handles a few safe actions. The production ChatGPT connection will use secured app actions and still require your review before anything is sent."});
  };
- const apply=()=>{if(preview?.kind!=="invoice")return;const n=state.documents.filter(d=>d.type==="invoice").length+1;const d={id:String(Date.now()),type:"invoice",number:`${state.settings.invoicePrefix}-${String(n).padStart(4,"0")}`,jobId:preview.job.id,brandId:preview.job.brandId,status:"draft",date:today(),title:"Progress invoice",notes:"Prepared from assistant command. Review before sending.",depositPct:0,items:[{id:"1",description:"Progress billing",qty:1,unit:"ea",unitPrice:preview.amount,internalCost:0,taxCode:preview.job.taxProfile==="EXEMPT"?"EXEMPT":"GST"}],payments:[]};setState({...state,documents:[...state.documents,d]});close()};
+ const apply=()=>{if(preview?.kind!=="invoice")return;const n=state.documents.filter(d=>d.type==="invoice").length+1;const d={id:String(Date.now()),type:"invoice",number:`${state.settings.invoicePrefix}-${String(n).padStart(4,"0")}`,jobId:preview.job.id,brandId:preview.job.brandId,status:"draft",date:today(),title:"Progress invoice",notes:"Prepared from assistant command. Review before sending.",depositPct:0,items:[{id:"1",description:"Progress billing",qty:1,unit:"ea",unitPrice:preview.amount,internalCost:0,taxCode:preview.job.taxProfile==="EXEMPT"?"EXEMPT":"GST"}],payments:[]};setState(current=>({...current,documents:[...current.documents,{...d,number:nextDocumentNumber(current,"invoice")}]}));close()};
  return <><Field label="Tell the app what you need" multiline value={cmd} onChangeText={setCmd} placeholder='Example: "Make a customer an invoice for $500"'/><Button title="Prepare" kind="soft" onPress={parse}/>{preview&&<Card style={{marginTop:12}}>{preview.kind==="invoice"?<><Text style={styles.cardTitle}>Draft invoice</Text><Small>{preview.job.name}</Small><Text style={styles.bigMoney}>{money(preview.amount)}</Text><Small>Nothing is sent automatically.</Small><View style={{height:10}}/><Button title="Create draft for review" onPress={apply}/></>:<Small>{preview.text}</Small>}</Card>}</>;
 }
 function CustomerForm({state,setState,id,close}){
  const original=state.customers.find(c=>c.id===id)||{id:String(Date.now())+"c",name:"",email:"",phone:"",address:"",notes:""};
  const [customer,setCustomer]=useState({...original});
  const pick=async()=>{try{const c=await Contact.presentPicker();if(!c)return;const [name,emails,phones,addresses]=await Promise.all([c.getFullName(),c.getEmails(),c.getPhones(),c.getAddresses()]);const a=addresses[0];setCustomer({...customer,name,email:emails[0]?.address||"",phone:phones[0]?.number||"",address:a?[a.street,a.city,a.state||a.region,a.postcode,a.country].filter(Boolean).join(", "):"",sourceContactId:c.id})}catch(e){Alert.alert("Contact import",String(e.message||e))}};
- const save=()=>{if(!customer.name.trim())return Alert.alert("Enter a client name");setState({...state,customers:id?state.customers.map(c=>c.id===id?customer:c):[...state.customers,customer]});close()};
+ const save=()=>{if(!customer.name.trim())return Alert.alert("Enter a client name");setState(current=>({...current,customers:id?current.customers.map(c=>c.id===id?customer:c):[...current.customers,customer]}));close()};
  return <><Button title="Import from phone contacts" kind="soft" onPress={pick}/>{[["name","Name"],["email","Primary email"],["phone","Phone"],["address","Address"],["notes","Notes"]].map(([key,label])=><Field key={key} label={label} value={customer[key]||""} onChangeText={v=>setCustomer({...customer,[key]:v})} autoCapitalize={key==="email"?"none":"sentences"} keyboardType={key==="email"?"email-address":key==="phone"?"phone-pad":"default"}/>)}<Button title="Save client" onPress={save}/></>;
 }
 
 function BrandEdit({state,setState,id,close}){
  const orig=customerFacingBrand(state.brands.find(b=>b.id===id)),[b,setB]=useState({...orig});
  const pickLogo=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:1});if(!r.canceled)setB({...b,logoUri:await keepPhoto(r.assets[0].uri)})};
- const save=()=>{setState({...state,brands:state.brands.map(x=>x.id===id?b:x)});close()};
+ const save=()=>{setState(current=>({...current,brands:current.brands.map(x=>x.id===id?b:x)}));close()};
  return <><Field label="Customer-facing name" value={b.displayName} onChangeText={v=>setB({...b,displayName:v})}/><Field label="Legal name" value={b.legalName} onChangeText={v=>setB({...b,legalName:v})}/><Field label="Email" value={b.email} onChangeText={v=>setB({...b,email:v})}/><Field label="Phone" value={b.phone} onChangeText={v=>setB({...b,phone:v})}/><Field label="Website" value={b.website} onChangeText={v=>setB({...b,website:v})}/><Field label="GST/HST registration" value={b.gstNumber} onChangeText={v=>setB({...b,gstNumber:v})}/><Field label="PST registration" value={b.pstNumber} onChangeText={v=>setB({...b,pstNumber:v})}/><Field label="Default warranty / message" value={b.defaultMessage||""} multiline onChangeText={v=>setB({...b,defaultMessage:v})}/><Field label="Payment terms" multiline value={b.defaultPaymentTerms} onChangeText={v=>setB({...b,defaultPaymentTerms:v})}/><Field label="Payment instructions" multiline value={b.defaultPaymentInstructions} onChangeText={v=>setB({...b,defaultPaymentInstructions:v})}/><Button title={b.logoUri?"Change exact logo":"Choose exact logo file"} kind="soft" onPress={pickLogo}/><View style={{height:10}}/><Button title="Save business profile" onPress={save}/></>;
 }
 
@@ -480,14 +511,14 @@ const styles=StyleSheet.create({
  owedCard:{marginTop:12,marginBottom:14,padding:20,borderRadius:18,backgroundColor:"#30373C"},owedLabel:{color:"#E0E5E5",fontSize:13,fontWeight:"600"},owedAmount:{color:"#fff",fontSize:34,fontWeight:"800",marginVertical:7},owedLink:{color:"#E5EAE7",fontSize:14,fontWeight:"700",paddingTop:7},
  quickActions:{flexDirection:"row",gap:10,marginBottom:16},primaryHomeAction:{flex:1,backgroundColor:C.ink,borderRadius:12,padding:14,minHeight:54,alignItems:"center",justifyContent:"center"},secondaryHomeAction:{flex:1,backgroundColor:"#FFFFFF",borderWidth:1,borderColor:C.line,borderRadius:12,padding:14,minHeight:54,alignItems:"center",justifyContent:"center"},homeActionText:{color:"#fff",fontSize:14,fontWeight:"800",textAlign:"center"},homeSecondaryText:{color:C.ink,fontSize:14,fontWeight:"800",textAlign:"center"},
  menuRow:{minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingVertical:8,gap:12,borderBottomWidth:1,borderBottomColor:C.line},menuText:{fontSize:15,fontWeight:"600",color:C.ink,flex:1},
- salesToolbar:{backgroundColor:C.bg,paddingHorizontal:14,paddingTop:12,paddingBottom:10,borderBottomColor:C.line,borderBottomWidth:1},salesHeading:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:12},toolButton:{minHeight:40,justifyContent:"center",paddingHorizontal:9,borderRadius:9,backgroundColor:"#E5E8E8"},toolSelected:{borderWidth:1,borderColor:C.ink},toolText:{fontWeight:"700",fontSize:12,color:C.ink},segmentBar:{flexDirection:"row",gap:4,padding:4,borderRadius:12,backgroundColor:"#E0E4E5"},segment:{flex:1,paddingVertical:10,minHeight:43,alignItems:"center",justifyContent:"center",borderRadius:9},segmentActive:{backgroundColor:C.ink},segmentText:{fontWeight:"700",fontSize:13,color:C.ink},segmentActiveText:{color:"#fff"},salesContent:{paddingHorizontal:12,paddingTop:12,paddingBottom:100},yearGroup:{backgroundColor:"#fff",borderRadius:13,borderWidth:1,borderColor:C.line,overflow:"hidden",marginBottom:12},yearHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:13,paddingVertical:10,backgroundColor:"#e7eaea"},yearText:{fontSize:16,fontWeight:"800",color:C.ink},yearAmount:{fontSize:17,fontWeight:"800",color:C.ink},documentRow:{minHeight:65,paddingHorizontal:13,paddingVertical:10,gap:8,flexDirection:"row",alignItems:"center",borderBottomWidth:1,borderBottomColor:C.line},listClient:{fontSize:16,fontWeight:"800",color:C.ink},listNumber:{fontSize:12,color:C.muted,marginTop:4},listAmount:{fontSize:16,fontWeight:"800",color:C.ink},listStatus:{fontSize:12,color:C.muted,fontWeight:"600",textAlign:"right",marginTop:4},paidStatus:{color:"#187049"},partStatus:{color:"#8C621B"},draftStatus:{color:"#6C757B"},createFloating:{position:"absolute",bottom:14,right:16,backgroundColor:C.ink,borderRadius:14,minHeight:50,paddingHorizontal:17,justifyContent:"center",shadowColor:"#182122",shadowOpacity:.22,shadowOffset:{width:0,height:3},shadowRadius:7,elevation:5},createText:{fontWeight:"800",fontSize:15,color:"#fff"},documentSubtitle:{fontSize:13,marginTop:3,marginBottom:3,color:C.ink},rowAmount:{fontSize:17,fontWeight:"800",color:C.ink,marginBottom:4},editorSummary:{flexDirection:"row",alignItems:"center",gap:10,backgroundColor:"#fff",borderRadius:12,borderColor:C.line,borderWidth:1,padding:14},previewLogo:{width:92,height:56,marginBottom:10},previewLine:{flexDirection:"row",alignItems:"flex-start",gap:10,paddingVertical:12,borderBottomWidth:1,borderBottomColor:C.line},
+ salesToolbar:{backgroundColor:C.bg,paddingHorizontal:14,paddingTop:12,paddingBottom:10,borderBottomColor:C.line,borderBottomWidth:1},salesHeading:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:12},toolButton:{minHeight:40,justifyContent:"center",paddingHorizontal:9,borderRadius:9,backgroundColor:"#E5E8E8"},toolSelected:{borderWidth:1,borderColor:C.ink},toolText:{fontWeight:"700",fontSize:12,color:C.ink},segmentBar:{flexDirection:"row",gap:4,padding:4,borderRadius:12,backgroundColor:"#E0E4E5"},segment:{flex:1,paddingVertical:10,minHeight:43,minWidth:0,alignItems:"center",justifyContent:"center",borderRadius:9},segmentActive:{backgroundColor:C.ink},segmentText:{fontWeight:"700",fontSize:13,color:C.ink},segmentActiveText:{color:"#fff"},salesContent:{paddingHorizontal:12,paddingTop:12,paddingBottom:100},yearGroup:{backgroundColor:"#fff",borderRadius:13,borderWidth:1,borderColor:C.line,overflow:"hidden",marginBottom:12},yearHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:13,paddingVertical:10,backgroundColor:"#e7eaea"},yearText:{fontSize:16,fontWeight:"800",color:C.ink},yearAmount:{fontSize:17,fontWeight:"800",color:C.ink},documentRow:{minHeight:65,paddingHorizontal:13,paddingVertical:10,gap:8,flexDirection:"row",alignItems:"center",borderBottomWidth:1,borderBottomColor:C.line},listClient:{fontSize:16,fontWeight:"800",color:C.ink},listNumber:{fontSize:12,color:C.muted,marginTop:4},listAmount:{fontSize:16,fontWeight:"800",color:C.ink},listStatus:{fontSize:12,color:C.muted,fontWeight:"600",textAlign:"right",marginTop:4},paidStatus:{color:"#187049"},partStatus:{color:"#8C621B"},draftStatus:{color:"#6C757B"},createFloating:{position:"absolute",bottom:14,right:16,backgroundColor:C.ink,borderRadius:14,minHeight:50,paddingHorizontal:17,justifyContent:"center",shadowColor:"#182122",shadowOpacity:.22,shadowOffset:{width:0,height:3},shadowRadius:7,elevation:5},createText:{fontWeight:"800",fontSize:15,color:"#fff"},documentSubtitle:{fontSize:13,marginTop:3,marginBottom:3,color:C.ink},rowAmount:{fontSize:17,fontWeight:"800",color:C.ink,marginBottom:4},editorSummary:{flexDirection:"row",alignItems:"center",gap:10,backgroundColor:"#fff",borderRadius:12,borderColor:C.line,borderWidth:1,padding:14},previewLogo:{width:92,height:56,marginBottom:10},previewLine:{flexDirection:"row",alignItems:"flex-start",gap:10,paddingVertical:12,borderBottomWidth:1,borderBottomColor:C.line},
  editorFooter:{paddingTop:12,paddingBottom:10,borderTopWidth:1,borderTopColor:C.line,backgroundColor:C.bg,gap:8},
  content:{padding:17,paddingBottom:24},metricGrid:{flexDirection:"row",flexWrap:"wrap",gap:9,marginTop:15},metric:{width:"48%",marginBottom:0},metricVal:{fontSize:20,fontWeight:"900",marginTop:5},
  actions:{flexDirection:"row",flexWrap:"wrap",gap:8},action:{backgroundColor:C.ink,borderRadius:12,paddingHorizontal:13,paddingVertical:12},actionTxt:{color:"#fff",fontWeight:"900",fontSize:13},
  cardTitle:{fontSize:16,fontWeight:"900",color:C.ink},bigMoney:{fontSize:26,fontWeight:"900",marginTop:12,marginBottom:3},space:{flexDirection:"row",justifyContent:"space-between",alignItems:"flex-start",gap:10},three:{flexDirection:"row",gap:8,marginTop:14},
- titleRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"flex-start",gap:10},inlineButtons:{flexDirection:"row",flexWrap:"wrap",gap:7,marginTop:12},
+ titleRow:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",alignItems:"flex-start",gap:10},inlineButtons:{flexDirection:"row",flexWrap:"wrap",gap:7,marginTop:12},
  nav:{backgroundColor:"#fff",borderTopWidth:1,borderTopColor:C.line,flexDirection:"row",paddingTop:7,paddingBottom:7},
- navCell:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:7,minHeight:57,borderTopWidth:3,borderTopColor:"transparent"},navActive:{borderTopColor:C.ink},navIcon:{fontSize:21,fontWeight:"700",color:C.muted,marginBottom:3},navText:{fontSize:11,fontWeight:"700",color:C.muted,maxWidth:"100%",textAlign:"center"},navOn:{color:C.ink,fontWeight:"800"},
+ navCell:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:7,minHeight:57,minWidth:0,borderTopWidth:3,borderTopColor:"transparent"},navActive:{borderTopColor:C.ink},navIcon:{fontSize:21,fontWeight:"700",color:C.muted,marginBottom:3},navText:{fontSize:11,fontWeight:"700",color:C.muted,maxWidth:"100%",textAlign:"center"},navOn:{color:C.ink,fontWeight:"800"},
  back:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,.3)"},sheet:{height:"96%",backgroundColor:C.bg,borderTopLeftRadius:22,borderTopRightRadius:22,padding:17},sheetHead:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:15},sheetTitle:{fontSize:20,fontWeight:"900"},
  pickCard:{backgroundColor:"#fff",borderWidth:1,borderColor:C.line,borderRadius:14,padding:13,marginBottom:9,flexDirection:"row",alignItems:"center",gap:12},pickLogo:{width:58,height:58,borderRadius:10,backgroundColor:"#fff"},
  wrap:{flexDirection:"row",flexWrap:"wrap",marginBottom:7},two:{flexDirection:"row",gap:10}

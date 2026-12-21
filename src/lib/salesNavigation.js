@@ -9,11 +9,11 @@ export function documentParty(state, doc) {
 export function salesDocuments(state,type,filter='all',query='') {
   const needle=query.trim().toLowerCase();
   return state.documents.filter(doc=>{
-    if(doc.type!==type||doc.brandId!==state.activeBrandId) return false;
+    if(doc.type!==type||(doc.brandId||state.jobs.find(j=>j.id===doc.jobId)?.brandId)!==state.activeBrandId) return false;
     const {job,customer,name}=documentParty(state,doc);
     if(![doc.number,doc.title,job?.name,name,doc.billTo?.email,customer?.email].join(' ').toLowerCase().includes(needle)) return false;
     if(filter==='archived') return !!doc.archived;
-    if(doc.archived) return false;
+    if(doc.archived&&!(type==='invoice'&&filter==='outstanding')) return false;
     if(filter==='draft') return doc.status==='draft';
     if(filter==='outstanding') return doc.status!=='void'&&doc.status!=='draft'&&(type==='invoice'?documentTotals(doc,state.settings).balance>0:!['accepted','converted','declined','rejected'].includes(doc.status));
     if(filter==='paid') return doc.status!=='void'&&doc.status!=='draft'&&(type==='invoice'?documentTotals(doc,state.settings).balance<=0:['accepted','converted'].includes(doc.status));
@@ -58,6 +58,7 @@ export function groupSalesByYear(docs,settings,filter,type){
     if(!groups.has(year))groups.set(year,{year,docs:[],amount:0,label:filter==='outstanding'&&type==='invoice'?'Balance due':filter==='draft'?'Draft total':type==='invoice'?'Issued total':'Estimate total'});
     const group=groups.get(year);
     group.docs.push(doc);
+    if(doc.status==='draft'){group.draftCount=(group.draftCount||0)+1;group.draftTotal=round2((group.draftTotal||0)+documentTotals(doc,settings).total);}
     if(doc.status==='void'||(type==='invoice'&&filter!=='draft'&&doc.status==='draft'))continue;
     const t=documentTotals(doc,settings);
     group.amount=round2(group.amount+(filter==='outstanding'&&type==='invoice'?t.balance:t.total));
@@ -65,10 +66,10 @@ export function groupSalesByYear(docs,settings,filter,type){
   return [...groups.values()].sort((a,b)=>a.year==='Undated'?1:b.year==='Undated'?-1:b.year.localeCompare(a.year));
 }
 export function recordedPayments(state){
-  return state.documents.filter(d=>d.brandId===state.activeBrandId&&d.type==='invoice').flatMap(doc=>(doc.payments||[]).filter(p=>Number.isFinite(Number(p.amount))&&Number(p.amount)>0).map((payment,index)=>({doc,payment,key:doc.id+':'+(payment.id||index),name:documentParty(state,doc).name}))).sort((a,b)=>String(b.payment.date||'').localeCompare(String(a.payment.date||'')));
+  return state.documents.filter(d=>(d.brandId||state.jobs.find(j=>j.id===d.jobId)?.brandId)===state.activeBrandId&&d.type==='invoice'&&d.status!=='void').flatMap(doc=>(doc.payments||[]).filter(p=>Number.isFinite(Number(p.amount))&&Number(p.amount)>0).map((payment,index)=>({doc,payment,key:doc.id+':'+(payment.id||index),name:documentParty(state,doc).name}))).sort((a,b)=>String(b.payment.date||'').localeCompare(String(a.payment.date||'')));
 }
 
 // Drafts and void documents are not money currently owed. Include all brands.
 export function openIssuedInvoiceBalance(state){
- return round2(state.documents.filter(d=>d.type==='invoice'&&!d.archived&&!['draft','void'].includes(d.status)).reduce((sum,d)=>sum+Math.max(0,documentTotals(d,state.settings).balance),0));
+ return round2(state.documents.filter(d=>d.type==='invoice'&&!['draft','void'].includes(d.status)).reduce((sum,d)=>sum+Math.max(0,documentTotals(d,state.settings).balance),0));
 }

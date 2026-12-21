@@ -38,6 +38,7 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByLabel('Payment received',{exact:true}).fill('9999');
   const dialogPromise=page.waitForEvent('dialog');const click=page.getByRole('button',{name:'Record payment',exact:true}).click();const dialog=await dialogPromise;assert.match(dialog.message(),/Check payment/);await dialog.accept();await click;
   await page.getByLabel('Payment received',{exact:true}).fill('50');
+  page.once('dialog',d=>d.accept());
   await page.getByRole('button',{name:'Record payment',exact:true}).click();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsyth-business-v2')||'{}').documents?.[0]?.payments?.[0]?.amount===50);
   await page.getByRole('button',{name:'Close',exact:true}).click();
@@ -52,7 +53,8 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByText('No matching documents',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Search documents',exact:true}).click();
   await page.getByRole('button',{name:/Invoice INV-0001 Test Client/}).waitFor();
-  await page.getByRole('tab',{name:'Payments',exact:true}).click();
+  await page.getByRole('tab',{name:'Bookkeeping',exact:true}).click();
+  await page.getByRole('button',{name:/^Payments/}).click();
   await page.getByRole('button',{name:'Recorded',exact:true}).click();
   await page.getByRole('button',{name:'View payment on INV-0001',exact:true}).waitFor();
   await page.getByRole('tab',{name:'Bookkeeping',exact:true}).click();
@@ -75,13 +77,16 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
     localStorage.setItem('forsyth-business-v2',JSON.stringify(sample));
   });
   await page.reload();await selectBiz();
+  await page.getByRole('tab',{name:'Invoices',exact:true}).click();
   await page.getByRole('button',{name:/Invoice INV-0100 Maple Workshop/}).waitFor();
   await page.screenshot({path:'dist-web/home-review.png',fullPage:true});
-  await page.getByRole('tab',{name:'Payments',exact:true}).click();
+  await page.getByRole('tab',{name:'Bookkeeping',exact:true}).click();
+  await page.getByRole('button',{name:/^Payments/}).click();
   await page.screenshot({path:'dist-web/payments-review.png',fullPage:true});
   console.log('PASS: startup company selection, invoice creation, true draft preview, payment, company switch, and reload persistence.');
  }
 
  finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
+
 

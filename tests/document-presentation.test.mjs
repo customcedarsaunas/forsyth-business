@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const load=async p=>import('data:text/javascript;base64,'+Buffer.from(await readFile(p,'utf8')).toString('base64'));
-const {customerFacingBrand,paymentPercent,paymentStages,depositAmount}=await load('./src/lib/documentPresentation.js');
+const {customerFacingBrand,paymentPercent,paymentStages,depositAmount,paymentPresentation}=await load('./src/lib/documentPresentation.js');
 const {documentTotals}=await load('./src/lib/calc.js');
 const {SEED}=await load('./src/data/seed.js');
 const doc={type:'invoice',items:[{qty:1,unitPrice:6445.97,taxCode:'EXEMPT'}],paymentPlan:[3500/6445.97*100,100-3500/6445.97*100],depositPct:3500/6445.97*100,payments:[]};
@@ -20,12 +20,15 @@ console.log('PASS: exact 3500 deposit and 2945.97 balance, no invoice mutation, 
 // Evaluate the native PDF template without requiring React Native on a test machine.
 const code=(await readFile('./src/lib/pdf.js','utf8')).replace(/^import .*?;\s*$/gm,'').replace(/export /g,'');
 const {money}=await load('./src/lib/calc.js');
-const render=new Function('documentTotals','money','customerFacingBrand','paymentPercent','paymentStages','depositAmount',code+'\nreturn documentHtml;')(documentTotals,money,customerFacingBrand,paymentPercent,paymentStages,depositAmount);
-const html=render({...SEED,brands:[earlier,...SEED.brands.filter(b=>b.id!=='jfe')]},{...doc,brandId:'jfe',number:'TEST-001',date:'2026-12-21',billTo:{name:'Test customer'},title:'Roof'});
-assert.ok(html.includes('54.3% ($3,500.00) / 45.7% ($2,945.97)'));
-assert.ok(html.includes('Deposit requested: 54.3% ($3,500.00)'));
+const render=new Function('documentTotals','money','customerFacingBrand','paymentPresentation',code+'\nreturn documentHtml;')(documentTotals,money,customerFacingBrand,paymentPresentation);
+const html=render({...SEED,brands:[earlier,...SEED.brands.filter(b=>b.id!=='jfe')]},{...doc,brandId:'jfe',number:'TEST-001',date:'2026-12-21',billTo:{name:'Test customer'},title:'Roof',paymentInstructions:'$3,500.00 deposit required before commencement. $2,945.97 payable upon completion.\nE-transfer: example@example.invalid',paymentTerms:'Due on receipt'});
+assert.ok(html.includes('Deposit · before commencement'));
+assert.ok(html.includes('Balance · upon completion'));
+assert.equal((html.match(/\$3,500\.00/g)||[]).length,1);
+assert.equal((html.match(/\$2,945\.97/g)||[]).length,1);
+assert.ok(!html.includes('Due on receipt'));
 assert.ok(html.includes('jforsyth.ent@gmail.com'));
 assert.ok(!html.includes('customcedarsaunas.com'));
 assert.ok(!html.includes('GST/HST:'));
-assert.ok(html.includes('Payment 1 due now'));
+assert.ok(html.includes('Payment schedule'));
 console.log('PASS: native invoice template displays corrected payment stages, business contact and no blank registration labels.');

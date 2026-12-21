@@ -25,13 +25,15 @@ export function documentTotals(doc, settings, now=new Date()){
   const subtotal=taxSettings.taxInclusive?round2(entered-taxes.gst-taxes.pst):entered;
   const total=round2(subtotal+taxes.gst+taxes.pst);
   const paid=round2((doc.payments||[]).reduce((s,p)=>s+Number(p.amount||0),0));
-  const plan=doc.paymentPlan?.length?doc.paymentPlan:[100];
+  const candidate=doc.paymentPlan;
+  let plan=Array.isArray(candidate)&&candidate.length&&candidate.every(p=>Number.isFinite(Number(p))&&Number(p)>0)&&Math.abs(candidate.reduce((a,b)=>a+Number(b),0)-100)<.001?candidate:[100];
+  const deposit=Number(doc.depositPct||0);if(plan.length===1&&deposit>0&&deposit<100)plan=[deposit,100-deposit];
   let cumulative=0,dueNow=0,stage=plan.length;
-  for(let index=0;index<plan.length;index++){cumulative=round2(cumulative+total*Number(plan[index])/100);if(paid<cumulative-.005){dueNow=round2(cumulative-paid);stage=index+1;break;}}
+  for(let index=0;index<plan.length;index++){cumulative=index===plan.length-1?total:round2(cumulative+total*Number(plan[index])/100);if(paid<cumulative-.005){dueNow=round2(cumulative-paid);stage=index+1;break;}}
   const baseBalance=Math.max(0,round2(total-paid));
   const end=doc.dueDate?new Date(doc.dueDate+'T23:59:59'):now;
   const daysLate=Math.max(0,Math.floor((now-end)/86400000));
-  const lateFee=doc.type==='invoice'&&doc.lateFeeEnabled&&daysLate>0?round2(baseBalance*(Number(doc.lateFeeRate??2)/100)*Math.ceil(daysLate/30)):0;
+  const lateFee=doc.type==='invoice'&&!['draft','void'].includes(doc.status)&&doc.lateFeeEnabled&&daysLate>0?round2(baseBalance*(Number(doc.lateFeeRate??2)/100)*Math.ceil(daysLate/30)):0;
   return {subtotal,...taxes,total,paid,baseBalance,lateFee,balance:round2(baseBalance+lateFee),dueNow,stage};
 }
 export function itemCost(doc){
@@ -50,7 +52,7 @@ export function yearSummary(state){
   const invoiceDocs=state.documents.filter(d=>d.type==="invoice" && !["void","draft"].includes(d.status));
   let revenue=0,gstCollected=0,pstCollected=0,ar=0;
   invoiceDocs.forEach(d=>{const t=documentTotals(d,state.settings); revenue+=t.subtotal;gstCollected+=t.gst;pstCollected+=t.pst;ar+=t.balance;});
-  const expenses=state.expenses.filter(e=>e.businessUse!==false).reduce((s,e)=>s+Number(e.netAmount||e.amount||0),0);
+  const expenses=state.expenses.filter(e=>e.businessUse!==false).reduce((s,e)=>s+Number(e.netAmount??e.amount??0),0);
   const gstITC=state.expenses.filter(e=>e.businessUse!==false).reduce((s,e)=>s+Number(e.gst||0),0);
   const pstPaid=state.expenses.filter(e=>e.businessUse!==false).reduce((s,e)=>s+Number(e.pst||0),0);
   const km=state.mileage.reduce((s,m)=>s+Number(m.km||0),0);

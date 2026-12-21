@@ -27,7 +27,7 @@ const {state:received}=mergeAssistantDraftsResult(SEED,[row],'account');
 assert.equal(received.documents.length,1);assert.equal(openIssuedInvoiceBalance(received),0);
 const baseDoc=received.documents[0];
 const docs=[{...baseDoc,status:'sent',payments:[]},{...baseDoc,id:'2',status:'sent',brandId:'sauna',payments:[{amount:100}]},{...baseDoc,id:'3',status:'void'},{...baseDoc,id:'4',status:'draft'},{...baseDoc,id:'5',status:'sent',archived:true}];
-assert.equal(openIssuedInvoiceBalance({...received,documents:docs}),900);
+assert.equal(openIssuedInvoiceBalance({...received,documents:docs}),1400);
 const job=received.jobs[0], before=JSON.stringify(received);
 const progress={status:'blocked',nextAction:'Confirm purchase order',nextActionDate:'2026-12-23',scheduledDate:''};
 const next=updateJobProgress(received,job.id,progress);

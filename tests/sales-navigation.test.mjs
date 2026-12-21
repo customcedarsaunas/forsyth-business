@@ -11,7 +11,7 @@ const before=JSON.stringify(state);
 const ids=(type,filter,query)=>salesDocuments(state,type,filter,query).map(d=>d.id);
 assert.deepEqual(ids('invoice','all'),['6','3','2','1']);
 assert.deepEqual(ids('invoice','draft'),['2']);
-assert.deepEqual(ids('invoice','outstanding'),['1']);
+assert.deepEqual(ids('invoice','outstanding'),['4','1']);
 assert.deepEqual(ids('invoice','paid'),['3']);
 assert.deepEqual(ids('invoice','archived'),['4']);
 assert.deepEqual(ids('invoice','all','  DIFFERENT BILLING '),['1']);
@@ -29,7 +29,7 @@ const more={...state,documents:[...state.documents,doc('10',{date:'2025-12-30',p
 assert.deepEqual(salesDocuments(more,'invoice').map(d=>d.id),['11','6','3','2','1','10']);
 const groups=groupSalesByYear(salesDocuments(more,'invoice'),state.settings,'all','invoice');
 assert.deepEqual(groups.map(g=>[g.year,g.amount]),[['2026',315],['2025',105]]);
-assert.deepEqual(groupSalesByYear(salesDocuments(more,'invoice','outstanding'),state.settings,'outstanding','invoice').map(g=>g.amount),[105,85]);
+assert.deepEqual(groupSalesByYear(salesDocuments(more,'invoice','outstanding'),state.settings,'outstanding','invoice').map(g=>g.amount),[210,85]);
 assert.equal(rowStatus(more.documents.at(-1),{balance:0}).text,'Paid '+displayDate('2026-12-21'));
 assert.equal(rowStatus(state.documents[2],{balance:0}).text,'Paid');
 assert.equal(rowStatus(more.documents.at(-2),{balance:85,paid:20}).text,'Part paid · Due '+displayDate('2026-01-15'));
