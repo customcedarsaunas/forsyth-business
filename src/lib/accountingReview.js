@@ -10,13 +10,13 @@ const cell=value=>{
 const dollars=cents=>cents===null||cents===undefined?'':cents/100;
 export function reviewYears(state){
  const years=new Set();
- for(const r of [...state.documents,...state.documents.flatMap(d=>d.payments||[]),...state.expenses,...state.mileage,...(state.legacyInvoices||[]),...(state.bankTransactions||[])])if(validDate(r.date))years.add(r.date.slice(0,4));
+ for(const r of [...state.documents,...state.documents.flatMap(d=>d.payments||[]),...state.expenses,...state.mileage,...(state.legacyInvoices||[]),...(state.legacyInvoices||[]).flatMap(r=>r.payments||[]),...(state.bankTransactions||[])])if(validDate(r.date))years.add(r.date.slice(0,4));
  return [...years].sort().reverse();
 }
 export function accountingReviewCsv(state,year='all'){
  if(year!=='all'&&!/^\d{4}$/.test(year))throw Error('Choose a valid review year.');
- const rows=[['Record type','Record ID','Date','Business','Job','Invoice number','Description','Category / source','Currency','Subtotal / net','GST','PST','Invoice total','Payment received','Expense paid','Statement amount (signed)','Historical paid','Historical balance','Kilometres','Status','Linked record key','Date review','Account nickname']];
- const brand=id=>state.brands.find(b=>b.id===id)?.displayName||'';
+ const rows=[['Record type','Record ID','Date','Business','Job','Invoice number','Description','Category / source','Currency','Subtotal / net','GST','PST','Invoice total','Payment received','Expense paid','Statement amount (signed)','Historical paid','Historical balance','Kilometres','Status','Linked record key','Date review','Account nickname','Combined historical tax','Historical taxable','Calculated historical remainder','Historical payment amount (not posted)','Source review flags','Due date','Payment method']];
+ const brand=id=>id==='unassigned'?'Unassigned division':state.brands.find(b=>b.id===id)?.displayName||'';
  const job=r=>state.jobs.find(j=>j.id===r.jobId);
  const owns=r=>brand(r.brandId||job(r)?.brandId);
  const dateReview=date=>validDate(date)?'':'Missing or invalid date';
@@ -35,8 +35,14 @@ export function accountingReviewCsv(state,year='all'){
   rows.push([e.businessUse===false?'Personal expense (excluded)':'Expense',e.id,e.date,owns(e),job(e)?.name,'',e.vendor,e.category,'CAD',net,gst,pst,'','',Math.round((net+gst+pst)*100)/100,'','','','','','',dateReview(e.date),'']);
  }
  for(const m of state.mileage)if(include(m.date))rows.push(['Mileage',m.id,m.date,owns(m),job(m)?.name,'',m.purpose,'Travel','','','','','','','','','','',Number(m.km),'','',dateReview(m.date),'']);
- for(const r of state.legacyInvoices||[])if(include(r.date))rows.push(['Historical invoice (not posted)',r.id,r.date,brand(r.brandId),'',r.number,r.customer,r.source,'CAD',dollars(r.subtotalCents),dollars(r.gstCents),dollars(r.pstCents),dollars(r.totalCents),'','','',dollars(r.paidCents),dollars(r.balanceCents),'',r.status,'',dateReview(r.date),'']);
+ for(const r of state.legacyInvoices||[]){
+  if(include(r.date))rows.push(['Historical invoice (not posted)',r.id,r.date,brand(r.brandId),'',r.number,r.customer,r.source,'CAD',dollars(r.subtotalCents),dollars(r.gstCents),dollars(r.pstCents),dollars(r.totalCents),'','','',dollars(r.paidCents),dollars(r.balanceCents),'',r.status,'',dateReview(r.date),'',dollars(r.sourceTaxCents),dollars(r.sourceTaxableCents),dollars(r.calculatedRemainingCents),'',(r.reviewFlags||[]).join('; '),r.dueDate,'']);
+  for(const [index,p] of (r.payments||[]).entries())if(include(p.date)){
+   const row=Array(rows[0].length).fill('');
+   Object.assign(row,{0:'Historical payment (not posted)',1:r.id+':payment:'+index,2:p.date,3:brand(r.brandId),5:r.number,6:r.customer,7:r.source,8:'CAD',20:r.id,21:dateReview(p.date),26:dollars(p.amountCents),29:p.method});rows.push(row);
+  }
+ }
  const targetIndex=new Map(bankTargets(state).map(t=>[t.key,t]));
  for(const r of state.bankTransactions||[])if(include(r.date))rows.push(['Statement entry (not posted)',r.id,r.date,brand(r.match?.brandId),'','',r.description,r.source,'CAD','','','','','','',dollars(r.amountCents),'','','',bankMatchStatus(state,r,targetIndex),r.match?.key,dateReview(r.date),r.accountName]);
- return rows.map(row=>row.map(cell).join(',')).join('\r\n');
+ return rows.map(row=>Array.from({length:rows[0].length},(_,i)=>cell(row[i])).join(',')).join('\r\n');
 }

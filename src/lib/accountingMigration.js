@@ -48,13 +48,14 @@ export function csvDate(raw,format='ISO'){
  if(!validDate(d))fail('Invalid date: '+s);return d;
 }
 const invoiceFields={
- number:['Invoice Number','Invoice #','Invoice No','Invoice ID','Number'],
+ number:['Invoice','Invoice Number','Invoice #','Invoice No','Invoice ID','Number'],
  customer:['Client','Client Name','Customer','Customer Name','Bill To'],
  date:['Invoice Date','Date','Issue Date','Date Issued'],
- due:['Due Date','Payment Due Date'],total:['Total','Invoice Total','Total Amount','Amount','Grand Total'],
+ due:['Due','Due Date','Payment Due Date'],total:['Total','Invoice Total','Total Amount','Amount','Grand Total'],
  paid:['Paid','Amount Paid','Total Paid','Payments'],balance:['Balance','Balance Due','Outstanding','Amount Due','Outstanding Balance'],
  status:['Status','Invoice Status'],currency:['Currency','Currency Code'],
- subtotal:['Subtotal','Sub Total'],gst:['GST','GST/HST','GST Amount'],pst:['PST','PST Amount']
+ subtotal:['Subtotal','Sub Total'],gst:['GST','GST/HST','GST Amount'],pst:['PST','PST Amount'],
+ tax:['Tax','Total Tax'],taxable:['Taxable','Taxable Amount'],paidDate:['Paid Date','Last Payment Date'],paymentDetails:['Payment Details'],email:['Client Email','Customer Email'],mobile:['Mobile','Mobile Phone'],phone:['Phone','Client Phone'],po:['PO #','PO Number','Purchase Order']
 };
 const bankFields={
  date:['Transaction Date','Date','Posting Date'],description:['Description 1','Description','Memo','Payee','Transaction Description'],
@@ -75,27 +76,57 @@ function mappingCheck(map,required){
 function currencyCheck(v){if(v&&!['cad','canadian dollar','canadian dollars'].includes(norm(v)))fail('Only CAD records are supported.');}
 function mapRows(rows,fn){return rows.map((r,i)=>{try{return fn(r)}catch(e){fail('Data row '+(i+1)+': '+e.message)}})}
 const identity=(brand,number)=>JSON.stringify([brand,norm(number)]);
+// The real Invoice Simple export's balance can be the next instalment, not total remaining.
+// Preserve original amounts and actual dated payment rows, with discrepancies flagged rather than fabricated.
+export function isInvoiceSimpleSummary(parsed){
+ const keys=new Set(parsed.headings.map(header));
+ return ['Invoice','Date','Due','Client','Tax','Subtotal','Total','Taxable','Paid','Paid date','Balance due','Payment details'].every(k=>keys.has(header(k)));
+}
+function parseHistoricalPayments(raw){
+ if(!raw)return [];
+ return raw.split('|').map((entry,index)=>{
+  const parts=entry.split(';').map(s=>s.trim());
+  if(parts.length!==3||!parts[2])fail('Unrecognized payment detail. Preserve the original export for review.');
+  const amountCents=csvCents(parts[0]),date=csvDate(parts[1],'ISO');
+  if(amountCents<=0)fail('Nonpositive payment detail requires separate review.');
+  return {index,date,amountCents,method:parts[2]};
+ });
+}
 export function stageInvoiceCsv(parsed,map,brandId,dateFormat){
  mappingCheck(map,['number','customer','date','total']);if(!brandId)fail('Choose a business.');
+ const actual=isInvoiceSimpleSummary(parsed);
  return mapRows(parsed.rows,row=>{
   const v=k=>read(row,map,k);currencyCheck(v('currency'));
   if(!v('number')||!v('customer'))fail('Invoice number and customer are required.');
   const total=csvCents(v('total')),paid=optionalCents(v('paid')),balance=optionalCents(v('balance')),subtotal=optionalCents(v('subtotal')),gst=optionalCents(v('gst')),pst=optionalCents(v('pst'));
-  if([total,paid,balance,subtotal,gst,pst].some(n=>n!==null&&n<0))fail('Negative invoice summaries need separate review.');
-  if(paid!==null&&balance!==null&&paid+balance!==total)fail('Paid plus balance does not equal total. Review credits or adjustments first.');
-  if((paid!==null&&paid>total)||(balance!==null&&balance>total))fail('Payment or balance exceeds total.');
-  if(subtotal!==null&&gst!==null&&pst!==null&&subtotal+gst+pst!==total)fail('Subtotal plus tax does not equal total.');
-  return {id:'legacy:'+identity(brandId,v('number')),source:'Invoice Simple CSV',brandId,number:v('number'),customer:v('customer'),date:csvDate(v('date'),dateFormat),dueDate:v('due')?csvDate(v('due'),dateFormat):null,currency:'CAD',totalCents:total,paidCents:paid,balanceCents:balance,subtotalCents:subtotal,gstCents:gst,pstCents:pst,status:v('status')||'Unknown'};
+  const tax=optionalCents(v('tax')),taxable=optionalCents(v('taxable')),reviewFlags=[];
+  // Historical credits/overpayments only for the recognized Invoice Simple format.
+  if([total,paid,subtotal,gst,pst,tax,taxable].some(n=>n!==null&&n<0)||(!actual&&balance!==null&&balance<0))fail('Negative invoice summaries need separate review.');
+  if(paid!==null&&balance!==null&&paid+balance!==total){if(!actual)fail('Paid plus balance does not equal total. Review credits or adjustments first.');reviewFlags.push('Reported due differs from total less paid');}
+  if((paid!==null&&paid>total)||(balance!==null&&balance>total)){if(!actual)fail('Payment or balance exceeds total.');reviewFlags.push(paid!==null&&paid>total?'Reported overpayment / credit':'Reported balance exceeds invoice total');}
+  if(subtotal!==null&&gst!==null&&pst!==null&&subtotal+gst+pst!==total){if(!actual)fail('Subtotal plus tax does not equal total.');reviewFlags.push('Subtotal plus GST/PST differs from total');}
+  if(subtotal!==null&&tax!==null&&subtotal+tax!==total)reviewFlags.push('Subtotal plus source tax differs from total');
+  const paymentDetails=v('paymentDetails'),payments=actual?parseHistoricalPayments(paymentDetails):[];
+  if(paymentDetails&&paid!==null&&payments.reduce((sum,p)=>sum+p.amountCents,0)!==paid)reviewFlags.push('Payment detail sum differs from reported paid');
+  if(!paymentDetails&&paid>0&&actual)reviewFlags.push('Paid amount has no individual payment details');
+  const paidDate=v('paidDate')?csvDate(v('paidDate'),dateFormat):null;
+  return {id:actual?'legacy:invoice-simple:'+norm(v('number')):'legacy:'+identity(brandId,v('number')),source:'Invoice Simple CSV',brandId,number:v('number'),customer:v('customer'),date:csvDate(v('date'),dateFormat),dueDate:v('due')?csvDate(v('due'),dateFormat):null,currency:'CAD',totalCents:total,paidCents:paid,balanceCents:balance,subtotalCents:subtotal,gstCents:gst,pstCents:pst,status:v('status')||'Unknown',sourceTaxCents:tax,sourceTaxableCents:taxable,paidDate,paymentDetails,payments,calculatedRemainingCents:paid===null?null:total-paid,reviewFlags,contact:{email:v('email'),mobile:v('mobile'),phone:v('phone')},purchaseOrder:v('po'),recognizedInvoiceSimple:actual};
  });
+}
+export function assignHistoricalInvoice(state,id,brandId){
+ if(!state.brands.some(b=>b.id===brandId)&&brandId!=='unassigned')fail('Unknown business.');
+ const row=(state.legacyInvoices||[]).find(r=>r.id===id);
+ if(!row||!row.recognizedInvoiceSimple)fail('Historical invoice unavailable.');
+ return {...state,legacyInvoices:state.legacyInvoices.map(r=>r.id===id?{...r,brandId}:r)};
 }
 export function invoiceImportPlan(state,rows){
  const previous=new Map((state.legacyInvoices||[]).map(r=>[r.id,r])),added=[],conflicts=[],duplicates=[];
  const native=new Set(state.documents.filter(d=>d.type==='invoice').map(d=>identity(d.brandId,d.number)));
  for(const row of rows){
-  if(!state.brands.some(b=>b.id===row.brandId))fail('Unknown business.');
+  if(!state.brands.some(b=>b.id===row.brandId)&&!(row.recognizedInvoiceSimple&&row.brandId==='unassigned'))fail('Unknown business.');
   const old=previous.get(row.id);
   if(native.has(identity(row.brandId,row.number))){conflicts.push({row,reason:'Invoice number already exists in the app'});continue;}
-  if(old){if(JSON.stringify(old)===JSON.stringify(row))duplicates.push(row);else conflicts.push({row,reason:'Existing history differs; no record overwritten'});continue;}
+  if(old){const comparable=row.recognizedInvoiceSimple?{...row,brandId:old.brandId}:row;if(JSON.stringify(old)===JSON.stringify(comparable))duplicates.push(row);else conflicts.push({row,reason:'Existing history differs; no record overwritten'});continue;}
   previous.set(row.id,row);added.push(row);
  }
  const conflicted=new Set(conflicts.map(c=>c.row.id));

@@ -8,7 +8,8 @@ export function validateAccountingArrays(state){
   for(const row of state[key]){
    if(!row||typeof row.id!=='string'||ids.has(row.id))invalid('Invalid or duplicate '+key+' record.');
    ids.add(row.id);
-   if(key==='legacyInvoices'&&(!validImportedDate(row.date)||!Number.isSafeInteger(row.totalCents)||!state.brands.some(b=>b.id===row.brandId)))invalid('Invalid historical invoice.');
+   if(key==='legacyInvoices'&&(!validImportedDate(row.date)||!Number.isSafeInteger(row.totalCents)||(!state.brands.some(b=>b.id===row.brandId)&&!(row.recognizedInvoiceSimple&&row.brandId==='unassigned'))))invalid('Invalid historical invoice.');
+   if(key==='legacyInvoices'&&row.payments!==undefined&&(!Array.isArray(row.payments)||row.payments.some(p=>!p||!validImportedDate(p.date)||!Number.isSafeInteger(p.amountCents)||p.amountCents<=0||typeof p.method!=='string')))invalid('Invalid historical payment details.');
    if(key==='bankTransactions'&&(!validImportedDate(row.date)||!Number.isSafeInteger(row.amountCents)||!row.amountCents||!row.accountKey))invalid('Invalid bank transaction.');
   }
  }

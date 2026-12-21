@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 const paths=['src/data/seed.js','src/lib/calc.js','src/lib/businessOverview.js','src/lib/accountingMigration.js','src/lib/migrate.js','src/lib/accountingReview.js'];
 const source=(await Promise.all(paths.map(p=>readFile(p,'utf8')))).join('\n').replace(/^import .*;\n/gm,'');
 const m=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
-const {SEED,parseCsv,csvCents,csvDate,autoMapping,stageInvoiceCsv,invoiceImportPlan,importInvoices,stageBankCsv,bankImportPlan,importBank,matchCandidates,matchBank,unmatchBank,bankMatchStatus,accountingReviewCsv,reviewYears,businessOverview,nextDocumentNumber,validateNativeBackup,statementCheck}=m;
+const {SEED,parseCsv,csvCents,csvDate,autoMapping,stageInvoiceCsv,invoiceImportPlan,importInvoices,stageBankCsv,bankImportPlan,importBank,matchCandidates,matchBank,unmatchBank,bankMatchStatus,accountingReviewCsv,reviewYears,businessOverview,nextDocumentNumber,validateNativeBackup,statementCheck,isInvoiceSimpleSummary,assignHistoricalInvoice}=m;
 const state={...SEED,customers:[{id:'c',name:'Example client'}],jobs:[{id:'j',brandId:'jfe',customerId:'c',name:'Roof'}],documents:[{id:'d',brandId:'jfe',jobId:'j',type:'invoice',number:'INV-0001',date:'2025-12-31',status:'partial',items:[{qty:1,unitPrice:100,taxCode:'EXEMPT'}],payments:[{id:'p',amount:50,date:'2026-01-02'}]},{id:'draft',brandId:'jfe',jobId:'j',type:'invoice',number:'INV-0002',date:'2026-01-01',status:'draft',items:[{qty:1,unitPrice:500,taxCode:'EXEMPT'}],payments:[{id:'p',amount:50,date:'2026-01-02'}]}],expenses:[{id:'e',brandId:'jfe',jobId:'j',vendor:'Tri-Town',date:'2026-01-03',netAmount:40,gst:2,pst:2.8,category:'Materials'},{id:'e2',brandId:'sauna',vendor:'Personal',businessUse:false,date:'2026-01-03',netAmount:9}],mileage:[{id:'m',brandId:'jfe',jobId:'j',date:'2026-01-03',km:42,purpose:'Job travel'}]};
 const before=JSON.stringify(state);
 assert.deepEqual(parseCsv('\uFEFFName,Notes\r\n"Client, Ltd.","Line 1\r\nLine ""2"""\r\n').rows,[['Client, Ltd.','Line 1\r\nLine "2"']]);
@@ -63,3 +63,28 @@ assert(accountingReviewCsv({...matched,expenses:[{...state.expenses[0],vendor:' 
 assert.equal(validateNativeBackup(matched).bankTransactions.length,3);assert.throws(()=>validateNativeBackup({...matched,bankTransactions:[rows[0],rows[0]]}));assert.throws(()=>validateNativeBackup({...matched,legacyInvoices:[{...invoices[0],date:'2026-02-30'}]}));
 assert.equal(JSON.stringify(state),before);
 console.log('PASS: CSV parsing, mapping, exact CAD cents, date selection, non-posting imports, conflict detection, repeat bank entries, matching, historical numbering, backup validation and multi-year review exports.');
+
+// The source-format regression fixture is synthetic; never commit customer exports.
+const realHead='Invoice,Date,Due,Client,Mobile,Phone,Client email,Tax,Subtotal,Total,Taxable,Paid,Paid date,Balance due,Payment details,PO #\n';
+const exampleRows=[
+ 'OLD-10,12/17/2026,,Example client,,,,0,1000,1000,0,0,,400,,',
+ 'OLD-11,1/5/2026,,Customer B,555-0100,,example@example.invalid,5,100,95,100,100,2026-01-05,-5,"40; 2025-12-28; BANK| 60; 2026-01-05; CHECK",',
+ 'OLD-12,12/3/2026,,Customer C,,,,5,100,105,100,105,2026-12-05,0,"105; 2026-12-05; CASH",'
+];
+const realTable=parseCsv(realHead+exampleRows.join('\n'));
+assert(isInvoiceSimpleSummary(realTable));
+const realRows=stageInvoiceCsv(realTable,autoMapping(realTable.headings,'invoice'),'unassigned','MDY');
+assert.equal(realRows[0].calculatedRemainingCents,100000);assert.equal(realRows[0].balanceCents,40000);assert.equal(realRows[0].reviewFlags.length,1);
+assert.equal(realRows[1].sourceTaxCents,500);assert.equal(realRows[1].gstCents,null);assert.equal(realRows[1].balanceCents,-500);assert.equal(realRows[1].payments.length,2);assert.equal(realRows[1].payments[0].date,'2025-12-28');assert.equal(realRows[1].contact.email,'example@example.invalid');
+assert.equal(realRows[1].reviewFlags.length,2);assert.equal(realRows[2].reviewFlags.length,0);
+const verified=importInvoices(SEED,realRows);
+assert.equal(verified.legacyInvoices.length,3);assert.equal(verified.documents.length,0);
+const assigned=assignHistoricalInvoice(verified,realRows[1].id,'sauna');
+assert.equal(assigned.legacyInvoices[1].brandId,'sauna');
+assert.equal(importInvoices(assigned,realRows),assigned);
+assert.equal(validateNativeBackup(assigned).legacyInvoices.length,3);
+assert.deepEqual(reviewYears(assigned),['2026','2025']);
+const old= parseCsv(accountingReviewCsv(assigned,'2025'));
+assert.equal(old.rows.length,1);assert.equal(old.rows[0][0],'Historical payment (not posted)');assert.equal(old.rows[0][26],'40');assert.equal(old.rows[0][29],'BANK');assert.equal(old.rows[0][3],'Custom Cedar Saunas');
+assert.equal(parseCsv(accountingReviewCsv(assigned,'2026')).rows.filter(r=>r[0]==='Historical invoice (not posted)').length,3);
+console.log('PASS: real Invoice Simple column layout, separate instalment and remaining balances, source tax discrepancies, dated payment detail, overpayment, unassigned and assigned divisions.');
