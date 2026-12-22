@@ -71,3 +71,17 @@ export function paymentPresentation(doc,t,brand={}){
  return {rows,terms,instructions,separateDeposit,multiple:rows.length>1,dueDateLabel:rows.length>1?'Invoice due date':'Due date'};
 }
 
+
+// Apply recorded receipts in schedule order; never create a second payment ledger.
+export function paymentProgress(doc,t){
+ const rows=paymentPresentation(doc,t).rows;
+ const plan=rows.length?rows:[{label:'Payment',amount:t.total}];
+ let unapplied=Math.max(0,t.paid),nextAssigned=false;
+ return plan.map(stage=>{
+  const paid=cents(Math.min(unapplied,stage.amount)),remaining=cents(stage.amount-paid);
+  unapplied=cents(Math.max(0,unapplied-paid));
+  const next=remaining>0&&!nextAssigned;
+  if(next)nextAssigned=true;
+  return {...stage,paid,remaining,next};
+ });
+}

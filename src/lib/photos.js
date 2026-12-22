@@ -19,7 +19,8 @@ export async function photoData(uri){
 }
 export async function portableBackup(state){
  const brands=await Promise.all(state.brands.map(async b=>({...b,logoUri:await photoData(b.logoUri)})));
- const documents=await Promise.all(state.documents.map(async d=>({...d,photos:await Promise.all((d.photos||[]).map(photoData))})));
+ const portableItems=items=>Promise.all((items||[]).map(async i=>({...i,receiptUri:await photoData(i.receiptUri)})));
+ const documents=await Promise.all(state.documents.map(async d=>({...d,photos:await Promise.all((d.photos||[]).map(photoData)),items:await portableItems(d.items),...(d.editorDraft?{editorDraft:{...d.editorDraft,photos:await Promise.all((d.editorDraft.photos||[]).map(photoData)),items:await portableItems(d.editorDraft.items)}}:{})})));
  const expenses=await Promise.all(state.expenses.map(async e=>({...e,receiptUri:await photoData(e.receiptUri)})));
  return {...state,brands,documents,expenses,cloudBackupUserId:null};
 }

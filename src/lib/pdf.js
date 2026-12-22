@@ -17,7 +17,7 @@ export function documentHtml(state, doc){
   const job=state.jobs.find(j=>j.id===doc.jobId);
   const customer=doc.billTo||state.customers.find(c=>c.id===job?.customerId);
   const t=documentTotals(doc,state.settings), payment=paymentPresentation(doc,t,brand);
-  const rows=(doc.items||[]).map(i=>`<tr><td>${esc(i.description)}${i.notes?`<div class="muted">${esc(i.notes)}</div>`:""}</td><td>${esc(i.qty)} ${esc(i.unit||"")}</td><td>${money(i.unitPrice)}</td><td>${money(Number(i.qty)*Number(i.unitPrice))}</td><td>${esc(i.taxCode||"EXEMPT")}</td></tr>`).join("");
+  const rows=(doc.items||[]).map(i=>`<tr><td>${esc(i.description)}${i.reimbursementMode?`<div class="muted">${i.reimbursementMode==="agency"?"Client disbursement":"At-cost reimbursement"}</div>`:""}${i.notes?`<div class="muted">${esc(i.notes)}</div>`:""}</td><td>${esc(i.qty)} ${esc(i.unit||"")}</td><td>${money(i.unitPrice)}</td><td>${money(Number(i.qty)*Number(i.unitPrice))}</td><td>${esc(i.taxCode==="AGENCY"?"No tax added":i.taxCode||"EXEMPT")}</td></tr>`).join("");
   const logo=brand.logoUri ? `<img class="logo" src="${esc(brand.logoUri)}"/>` : "";
   return `<!doctype html><html><head><meta charset="utf-8"><style>
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17202a;padding:34px;font-size:12px}
@@ -35,6 +35,7 @@ export function documentHtml(state, doc){
   <div class="totals"><div><span>Subtotal</span><strong>${money(t.subtotal)}</strong></div><div><span>GST</span><span>${money(t.gst)}</span></div><div><span>PST</span><span>${money(t.pst)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>${doc.type==="invoice"?(t.paid>0||t.lateFee>0?`<div><span>Paid</span><span>${money(t.paid)}</span></div>${t.lateFee?`<div><span>Late fee</span><span>${money(t.lateFee)}</span></div>`:""}<div><span>Balance remaining</span><strong>${money(t.balance)}</strong></div>`:"")+(t.paid>0&&payment.multiple&&t.dueNow>0?`<div><span>Next payment remaining</span><strong>${money(t.dueNow)}</strong></div>`:""):""}</div>
   ${doc.taxExemptNumber?`<div class="box">Tax exemption reference: ${esc(doc.taxExemptNumber)}</div>`:""}${payment.rows.length||payment.terms||payment.instructions||payment.separateDeposit?`<div class="footer">${payment.rows.length?`<strong>Payment schedule</strong><div class="schedule">${payment.rows.map(row=>`<div><span>${esc(row.label)}</span><strong>${money(row.amount)}</strong></div>`).join("")}</div>`:""}${payment.separateDeposit?`<div>Separate deposit requested: ${money(payment.separateDeposit)}</div>`:""}${payment.terms?`<div>${esc(payment.terms)}</div>`:""}${payment.instructions?`<br><strong>Payment instructions</strong><br>${esc(payment.instructions)}`:""}</div>`:""}
   ${(doc.photos||[]).map(uri=>`<div style="page-break-inside:avoid;margin-top:20px"><img src="${esc(uri)}" style="max-width:100%;max-height:500px;object-fit:contain"/></div>`).join("")}
+  ${(doc.items||[]).filter(i=>i.reimbursementMode&&i.receiptUri).map(i=>`<div style="page-break-inside:avoid;margin-top:20px"><strong>Receipt — ${esc(i.description)}</strong><br><img src="${esc(i.receiptUri)}" style="max-width:100%;max-height:500px;object-fit:contain"/></div>`).join("")}
   ${doc.footer?`<div class="footer">${esc(doc.footer)}</div>`:""}
   </body></html>`;
 }
@@ -43,7 +44,7 @@ async function preparePrintable(state,doc){
  if(!logoUri){const asset=Asset.fromModule(brand.id==="sauna"?require("../../assets/sauna.png"):require("../../assets/jfe.png"));await asset.downloadAsync();logoUri=asset.localUri||asset.uri;}
  const prepared={...state,brands:state.brands.map(b=>b.id===brand.id?{...b,logoUri:null}:b)};
  prepared.brands.find(b=>b.id===brand.id).logoUri=await photoData(logoUri);
- const photos=await Promise.all((doc.photos||[]).map(photoData));return {state:prepared,doc:{...doc,photos}};
+ const photos=await Promise.all((doc.photos||[]).map(photoData));const items=await Promise.all((doc.items||[]).map(async i=>({...i,receiptUri:i.reimbursementMode&&i.receiptUri?await photoData(i.receiptUri):undefined})));return {state:prepared,doc:{...doc,photos,items}};
 }
 async function printHtml(state,doc){const prepared=await preparePrintable(state,doc);return documentHtml(prepared.state,prepared.doc)}
 export async function namedDocumentFile(state,doc){

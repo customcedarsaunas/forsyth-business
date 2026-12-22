@@ -3,10 +3,11 @@ export function formatDateInput(value){
  return [digits.slice(0,4),digits.slice(4,6),digits.slice(6,8)].filter(Boolean).join('-');
 }
 export function applyMaterialMarkup(item,rate){
+ if(item.reimbursementMode)throw Error("Reimbursements are billed at cost.");
  const base=Number(item.markupBase??(Number(item.internalCost)>0?item.internalCost:item.unitPrice));
  const pct=Number(rate);
  if(!Number.isFinite(base)||base<=0||!Number.isFinite(pct)||pct<0)throw Error('Enter a material price first.');
- return {...item,markupBase:base,internalCost:String(base),unitPrice:String(Math.round((base*(1+pct/100)+Number.EPSILON)*100)/100)};
+ return {...item,markupBase:base,markupPct:pct,internalCost:String(base),unitPrice:String(Math.round((base*(1+pct/100)+Number.EPSILON)*100)/100)};
 }
 export function monthlyAmounts(total,amount){
  const t=Math.round(Number(total)*100),a=Math.round(Number(amount)*100);

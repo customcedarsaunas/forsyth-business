@@ -1,6 +1,6 @@
 import {formatDateInput} from "../lib/invoiceWorkflow";
-import React,{useState} from "react";
-import {View,Text,TouchableOpacity,TextInput,StyleSheet,Keyboard} from "react-native";
+import React,{createContext,useContext,useEffect,useRef,useState} from "react";
+import {View,Text,TouchableOpacity,TextInput,StyleSheet,Keyboard,ScrollView,Platform,findNodeHandle} from "react-native";
 
 export const C={ink:"#202833",accent:"#1B3454",muted:"#6D7888",line:"#E7EAF0",bg:"#FFFFFF",card:"#FFFFFF",soft:"#EDF1F6",green:"#29684C",amber:"#8C621B",red:"#A33D3D"};
 export function H1({children}){return <Text style={s.h1}>{children}</Text>}
@@ -10,7 +10,23 @@ export function Card({children,style}){return <View style={[s.card,style]}>{chil
 export function Button({title,onPress,kind="dark",small=false,disabled=false}){
  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={()=>{Keyboard.dismiss();onPress?.()}} style={[s.btn,kind==="soft"&&s.softBtn,kind==="danger"&&s.dangerBtn,small&&s.smallBtn,disabled&&{opacity:.4}]}><Text style={[s.btnText,kind==="soft"&&s.softText]}>{title}</Text></TouchableOpacity>;
 }
+const FocusedField=createContext(null);
+export function KeyboardAwareScrollView({children,style,...props}){
+ const scroll=useRef(null),focused=useRef(null),timer=useRef(null);
+ const reveal=()=>{
+  clearTimeout(timer.current);
+  timer.current=setTimeout(()=>{
+   if(Platform.OS==="web"){focused.current?.scrollIntoView?.({block:"nearest"});return}
+   if(!focused.current||!Keyboard.isVisible?.())return;
+   const target=findNodeHandle(focused.current);
+   if(target!=null)scroll.current?.scrollResponderScrollNativeHandleToKeyboard?.(target,24,true);
+  },100);
+ };
+ useEffect(()=>{const sub=Keyboard.addListener("keyboardDidShow",reveal);return ()=>{sub.remove();clearTimeout(timer.current)}},[]);
+ return <FocusedField.Provider value={node=>{focused.current=node;reveal()}}><ScrollView ref={scroll} style={[{flex:1},style]} automaticallyAdjustKeyboardInsets={Platform.OS==="ios"} keyboardShouldPersistTaps="handled" {...props}>{children}</ScrollView></FocusedField.Provider>;
+}
 export function Field({label,hideLabel=false,...p}){
+ const focus=useContext(FocusedField),inputRef=useRef(null),customRef=useRef(null);
  const [unitPicker,setUnitPicker]=useState(false);
  const isUnit=label==="Unit";
  const isDate=label.includes("YYYY-MM-DD");
@@ -21,8 +37,8 @@ export function Field({label,hideLabel=false,...p}){
  return <View style={{marginBottom:8}}>
   {!hideLabel&&<Text style={s.label}>{label}</Text>}
   {isUnit?<><TouchableOpacity accessibilityRole="button" accessibilityLabel="Unit" onPress={()=>{Keyboard.dismiss();setUnitPicker(!unitPicker)}} style={[s.input,s.unitButton]}><Text style={s.unitText}>{p.value||"Choose unit"}</Text><Text style={s.chevron}>⌄</Text></TouchableOpacity>
-   {unitPicker&&<View style={{marginTop:8}}>{["ea","hours","days","km","sq ft","lin ft","job"].map(x=><TouchableOpacity accessibilityRole="button" key={x} onPress={()=>{p.onChangeText?.(x);setUnitPicker(false)}} style={s.pickerOption}><Text style={s.unitText}>{x}</Text>{p.value===x&&<Text style={s.check}>✓</Text>}</TouchableOpacity>)}<TextInput accessibilityLabel="Custom unit" value={p.value} onChangeText={p.onChangeText} style={s.input} placeholder="Custom unit"/><Button title="Done" small kind="soft" onPress={()=>setUnitPicker(false)}/></View>}</>:
-   <TextInput accessibilityLabel={label} placeholderTextColor="#727D83" returnKeyType={p.multiline?"default":"done"} blurOnSubmit={!p.multiline} onSubmitEditing={!p.multiline?Keyboard.dismiss:undefined} {...p} onChangeText={label.includes("YYYY-MM-DD")?v=>p.onChangeText?.(formatDateInput(v)):p.onChangeText} style={[s.input,p.multiline&&{minHeight:64,textAlignVertical:"top"}]}/>}
+   {unitPicker&&<View style={{marginTop:8}}>{["ea","hours","days","km","sq ft","lin ft","job"].map(x=><TouchableOpacity accessibilityRole="button" key={x} onPress={()=>{p.onChangeText?.(x);setUnitPicker(false)}} style={s.pickerOption}><Text style={s.unitText}>{x}</Text>{p.value===x&&<Text style={s.check}>✓</Text>}</TouchableOpacity>)}<TextInput ref={customRef} onFocus={()=>focus?.(customRef.current)} accessibilityLabel="Custom unit" value={p.value} onChangeText={p.onChangeText} style={s.input} placeholder="Custom unit"/><Button title="Done" small kind="soft" onPress={()=>setUnitPicker(false)}/></View>}</>:
+   <TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor="#727D83" returnKeyType={p.multiline?"default":"done"} blurOnSubmit={!p.multiline} onSubmitEditing={!p.multiline?Keyboard.dismiss:undefined} {...p} onFocus={event=>{focus?.(inputRef.current);p.onFocus?.(event)}} onChangeText={label.includes("YYYY-MM-DD")?v=>p.onChangeText?.(formatDateInput(v)):p.onChangeText} style={[s.input,p.multiline&&{minHeight:64,textAlignVertical:"top"}]}/>}
  {isDate&&<><Button title={calendar?"Close calendar":"▦ Choose date"} small kind="soft" onPress={()=>setCalendar(v=>!v)}/>{calendar&&<View style={{paddingVertical:8}}><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Button title="‹" small kind="soft" onPress={()=>setMonth(new Date(year,m-1,1))}/><Text style={s.label}>{month.toLocaleDateString("en-CA",{month:"long",year:"numeric"})}</Text><Button title="›" small kind="soft" onPress={()=>setMonth(new Date(year,m+1,1))}/></View><View style={{flexDirection:"row",flexWrap:"wrap"}}>{["S","M","T","W","T","F","S"].map((d,i)=><Text key={"h"+i} style={{width:"14.285%",textAlign:"center",padding:4,color:C.muted}}>{d}</Text>)}{Array.from({length:offset+days},(_,i)=>i<offset?<View key={i} style={{width:"14.285%"}}/>:<TouchableOpacity key={i} accessibilityRole="button" accessibilityLabel={dayValue(i-offset+1)} style={{width:"14.285%",minHeight:40,justifyContent:"center",alignItems:"center",backgroundColor:p.value===dayValue(i-offset+1)?C.soft:"transparent"}} onPress={()=>{p.onChangeText?.(dayValue(i-offset+1));setCalendar(false)}}><Text>{i-offset+1}</Text></TouchableOpacity>)}</View></View>}</>}
  </View>;
 }

@@ -10,7 +10,7 @@ export function validateNativeBackup(state){
  if(!state.brands.length)throw new Error('Missing business profiles.');
  const brands=new Set(state.brands.map(b=>b.id)),jobs=new Set(state.jobs.map(j=>j.id)),customers=new Set(state.customers.map(c=>c.id));
  for(const job of state.jobs)if(!brands.has(job.brandId)||!customers.has(job.customerId))throw new Error('Job has a missing business or client.');
- for(const doc of state.documents){if(!brands.has(doc.brandId)||!jobs.has(doc.jobId)||!Array.isArray(doc.items))throw new Error('Document has missing records.');for(const line of doc.items){number(line.qty,'quantity');number(line.unitPrice,'price');}for(const p of doc.payments||[])number(p.amount,'payment');}
+ for(const doc of state.documents){if(!brands.has(doc.brandId)||(!jobs.has(doc.jobId)&&!(doc.status==="draft"&&doc.draftIncomplete&&doc.editorDraft&&!doc.jobId))||!Array.isArray(doc.items))throw new Error('Document has missing records.');for(const line of doc.items){number(line.qty,'quantity');number(line.unitPrice,'price');}for(const p of doc.payments||[])number(p.amount,'payment');}
  return {...state,cloudBackupUserId:null};
 }
 export function migratePrototype(input,current){

@@ -75,8 +75,8 @@ export async function renderBrowserPdf(state,doc){
  for(const c of (doc.contacts||[]))paragraph([c.name,c.role,c.email].filter(Boolean).join(' · '));
  y+=10;paragraph(doc.title,{size:15,bold:true});paragraph(doc.notes);y+=6;ensure(25);rule();
  for(const item of doc.items||[]){
-  ensure(58);paragraph(item.description,{bold:true});paragraph(item.notes,{color:'#65717d',size:10});
-  paragraph(String(item.qty)+' '+(item.unit||'')+' × '+money(item.unitPrice)+' = '+money(Number(item.qty)*Number(item.unitPrice))+'   ·   '+(item.taxCode||'EXEMPT'),{size:10});ensure(10);rule();
+  ensure(58);paragraph(item.description,{bold:true});if(item.reimbursementMode)paragraph(item.reimbursementMode==="agency"?"Client disbursement":"At-cost reimbursement",{size:10});paragraph(item.notes,{color:'#65717d',size:10});
+  paragraph(String(item.qty)+' '+(item.unit||'')+' × '+money(item.unitPrice)+' = '+money(Number(item.qty)*Number(item.unitPrice))+'   ·   '+(item.taxCode==='AGENCY'?'No tax added':item.taxCode||'EXEMPT'),{size:10});ensure(10);rule();
  }
  ensure(112);row('Subtotal',money(t.subtotal));row('GST',money(t.gst));row('PST',money(t.pst));row('Total',money(t.total),true);
  if(doc.type==='invoice'&&(t.paid>0||t.lateFee>0)){row('Paid',money(t.paid));if(t.lateFee)row('Late fee',money(t.lateFee));row('Balance remaining',money(t.balance),true);if(t.paid>0&&payment.multiple&&t.dueNow>0)row('Next payment remaining',money(t.dueNow),true)}
@@ -86,6 +86,7 @@ export async function renderBrowserPdf(state,doc){
  if(payment.instructions){y+=6;paragraph('Payment instructions',{bold:true});paragraph(payment.instructions);}
  if(doc.footer){y+=10;paragraph(doc.footer)}
  for(const uri of doc.photos||[]){y+=12;await image(uri,W,490)}
+ for(const item of doc.items||[])if(item.reimbursementMode&&item.receiptUri){y+=12;paragraph("Receipt — "+item.description,{bold:true});await image(item.receiptUri,W,490)}
  finish();return jpegPagesToPdf(pages);
 }
 export async function browserPdfBase64(state,doc){return toBase64(await renderBrowserPdf(state,doc))}
