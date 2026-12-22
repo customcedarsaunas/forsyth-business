@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {applyMaterialMarkup,monthlyAmounts,monthlyPlan,formatDateInput,installmentDate,documentFilename} from '../src/lib/invoiceWorkflow.js';
+import {paymentPresentation} from '../src/lib/documentPresentation.js';
+const line=applyMaterialMarkup({unitPrice:"200",internalCost:"0"},20);
+assert.equal(line.unitPrice,"240");
+assert.equal(applyMaterialMarkup(line,20).unitPrice,"240");
+assert.deepEqual(monthlyAmounts(1500,600),[600,600,300]);
+assert.ok(Math.abs(monthlyPlan(1500,600).reduce((a,b)=>a+b)-100)<.001);
+assert.equal(formatDateInput("20261226"),"2026-12-26");
+assert.equal(installmentDate("2027-01-31",1),"2027-02-28");
+assert.deepEqual(paymentPresentation({monthlyPayment:{amount:600,firstDate:"2027-01-31"}},{total:1500}).rows.map(r=>r.amount),[600,600,300]);
+assert.equal(documentFilename({type:"invoice",number:"INV-1"},{name:"Sauna"},{displayName:"Company"}),"Invoice_INV_1_Sauna_Company.pdf");
