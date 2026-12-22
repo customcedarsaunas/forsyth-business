@@ -1,3 +1,4 @@
+import {documentFilename} from "./invoiceWorkflow";
 import {documentTotals,money} from './calc';
 import {customerFacingBrand,paymentPresentation} from './documentPresentation';
 // The browser renders the same invoice fields to high-resolution letter pages.
@@ -30,7 +31,7 @@ const loadImage=uri=>new Promise((resolve,reject)=>{
  const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('An invoice image could not be loaded.'));img.src=uri;
 });
 export async function renderBrowserPdf(state,doc){
- const brand=customerFacingBrand(state.brands.find(b=>b.id===doc.brandId));
+ const brand=customerFacingBrand(state.brands.find(b=>b.id===doc.brandId),{forDocument:true});
  const job=state.jobs.find(j=>j.id===doc.jobId),customer=doc.billTo||state.customers.find(c=>c.id===job?.customerId);
  const t=documentTotals(doc,state.settings),payment=paymentPresentation(doc,t,brand),pages=[],M=42,R=570,W=528,B=746;
  const type=doc.type==='invoice'?'INVOICE':doc.type==='estimate'?'ESTIMATE':'CHANGE ORDER';
@@ -68,7 +69,7 @@ export async function renderBrowserPdf(state,doc){
  };
  start();await image(brand.logoUri,116,72);
  paragraph(brand.displayName,{size:17,bold:true});if(brand.address)paragraph(brand.address,{size:10});paragraph([brand.email,brand.phone,brand.website].filter(Boolean).join(' · '),{size:10});
- if(brand.gstNumber||brand.pstNumber)paragraph([brand.gstNumber?'GST/HST: '+brand.gstNumber:'',brand.pstNumber?'PST: '+brand.pstNumber:''].filter(Boolean).join(' · '),{size:10});
+ if(brand.gstNumber||brand.pstNumber)paragraph([brand.gstNumber?'GST #: '+brand.gstNumber:'',brand.pstNumber?'PST: '+brand.pstNumber:''].filter(Boolean).join(' · '),{size:10});
  y+=6;paragraph(type,{size:24,bold:true});paragraph(doc.number+' · '+doc.date,{bold:true});if(doc.dueDate)paragraph(payment.dueDateLabel+': '+doc.dueDate);y+=8;
  paragraph('Bill to',{bold:true});for(const v of [customer?.name,customer?.email,customer?.phone,customer?.address])paragraph(v);
  for(const c of (doc.contacts||[]))paragraph([c.name,c.role,c.email].filter(Boolean).join(' · '));
@@ -83,13 +84,14 @@ export async function renderBrowserPdf(state,doc){
  y+=10;if(payment.rows.length){paragraph('Payment schedule',{bold:true});for(const item of payment.rows)row(item.label,money(item.amount));}
  if(payment.separateDeposit)row('Separate deposit requested',money(payment.separateDeposit));paragraph(payment.terms);
  if(payment.instructions){y+=6;paragraph('Payment instructions',{bold:true});paragraph(payment.instructions);}
+ if(doc.footer){y+=10;paragraph(doc.footer)}
  for(const uri of doc.photos||[]){y+=12;await image(uri,W,490)}
  finish();return jpegPagesToPdf(pages);
 }
 export async function browserPdfBase64(state,doc){return toBase64(await renderBrowserPdf(state,doc))}
 export async function downloadBrowserPdf(state,doc){
  const pdf=await renderBrowserPdf(state,doc);
- const name=String(doc.number||'invoice').replace(/[^a-zA-Z0-9.-]/g,'_')+'.pdf';
+ const name=documentFilename(doc,state.jobs.find(j=>j.id===doc.jobId),state.brands.find(b=>b.id===doc.brandId));
  const file=new File([pdf],name,{type:'application/pdf'});
  if(navigator.userActivation?.isActive&&navigator.canShare?.({files:[file]})){
   try{await navigator.share({files:[file],title:doc.number});return}catch(e){if(e?.name==='AbortError')return}
