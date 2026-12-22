@@ -125,9 +125,9 @@ export const SEED = {
     }
   ],
   "settings": {
-    "labourRate": 0,
+    "labourRate": 100,
     "helperRate": 0,
-    "mileageRate": 0,
+    "mileageRate": 1,
     "defaultMaterialMarkupPct": 20,
     "estimateValidityDays": 30,
     "invoicePrefix": "INV",
@@ -150,3 +150,4 @@ export const SEED = {
   "receipts": [],
   "activity": []
 };
+
