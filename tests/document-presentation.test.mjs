@@ -32,3 +32,18 @@ assert.ok(!html.includes('customcedarsaunas.com'));
 assert.ok(!html.includes('GST/HST:'));
 assert.ok(html.includes('Payment schedule'));
 console.log('PASS: native invoice template displays corrected payment stages, business contact and no blank registration labels.');
+
+// The JFE street stays in the editable profile, not customer-facing output.
+const profile={...earlier,address:'123 Example Street\nExample Town, BC A1A 1A1',gstNumber:'123456789',defaultPaymentInstructions:'Pay using the configured instructions.'};
+assert.equal(customerFacingBrand(profile).address,profile.address);
+assert.equal(customerFacingBrand(profile,{forDocument:true}).address,'Example Town, BC A1A 1A1');
+const draftHtml=render({...SEED,brands:[profile]},{...doc,status:'draft',brandId:'jfe',number:'TEST-002',date:'2026-12-21',billTo:{name:'Example customer'},paymentInstructions:'Stale draft override'});
+assert.ok(!draftHtml.includes('123 Example Street'));
+assert.ok(draftHtml.includes('Example Town, BC A1A 1A1'));
+assert.ok(draftHtml.includes('GST #: 123456789'));
+assert.ok(!draftHtml.includes('GST/HST'));
+assert.ok(draftHtml.includes('Pay using the configured instructions.'));
+assert.ok(!draftHtml.includes('Stale draft override'));
+assert.equal(paymentPresentation({...doc,status:'sent',paymentInstructions:'Instructions on issued invoice'},t,profile).instructions,'Instructions on issued invoice');
+assert.equal(paymentPresentation({...doc,status:'draft'},t,{email:'example@example.invalid'}).instructions,'Please contact example@example.invalid to arrange payment.');
+console.log('PASS: private street, GST label, settings-based payment instructions and issued snapshot.');

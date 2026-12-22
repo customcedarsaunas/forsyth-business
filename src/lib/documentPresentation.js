@@ -1,12 +1,24 @@
 // Shared presentation helpers. Do not round stored payment-plan percentages:
  // they may encode an exact dollar deposit.
-export function customerFacingBrand(brand){
+export function customerFacingBrand(brand,{forDocument=false}={}){
  if(!brand||brand.id!=="jfe")return brand;
  const website=String(brand.website||"").trim();
  const domain=website.replace(/^https?:\/\//i,"").replace(/^www\./i,"").split(/[/?#]/)[0].toLowerCase();
  const email=String(brand.email||"").trim();
- return {...brand,website:domain==="customcedarsaunas.com"?"":website,
+ const address=String(brand.address||"");
+ const publicAddress=/^\s*\d+\s/.test(address)?address.replace(/^\s*[^\n,]+(?:\n|,)?\s*/,"").trim():address;
+ return {...brand,...(forDocument&&brand.address!==undefined?{address:publicAddress}:{}),website:domain==="customcedarsaunas.com"?"":website,
   email:!email||/@customcedarsaunas\.com$/i.test(email)?"jforsyth.ent@gmail.com":email};
+}
+export function managedPaymentInstructions(brand={}){
+ const stored=String(brand.defaultPaymentInstructions??"").trim();
+ if(stored)return stored;
+ const email=String(brand.email||"").trim();
+ return email?"Please contact "+email+" to arrange payment.":"Please contact the business to arrange payment.";
+}
+export function paymentInstructionsForDocument(doc,brand={}){
+ // Drafts use the current settings. Issued documents keep their payment snapshot.
+ return doc.status==="draft"?managedPaymentInstructions(brand):String(doc.paymentInstructions??"").trim()||managedPaymentInstructions(brand);
 }
 export function paymentPercent(value){
  const number=Number(value);
@@ -31,7 +43,7 @@ export function depositAmount(doc,total){
 // One shared schedule for the app preview, native PDF and web PDF.
 // Legacy deposit metadata may duplicate the first payment. Never double count it.
 export function paymentPresentation(doc,t,brand={}){
- if(doc.monthlyPayment){const {amount,firstDate}=doc.monthlyPayment;try{const totalCents=Math.round(t.total*100),monthlyCents=Math.round(amount*100),count=Math.ceil(totalCents/monthlyCents);if(!Number.isInteger(count)||count<1||count>360)throw Error("Invalid monthly plan");const [year,month,day]=firstDate.split("-").map(Number);const rows=Array.from({length:count},(_,i)=>{const end=new Date(Date.UTC(year,month+i,0)).getUTCDate(),date=new Date(Date.UTC(year,month-1+i,Math.min(day,end))).toISOString().slice(0,10);return {label:(i===count-1?"Final payment":"Monthly payment "+(i+1))+" · "+date,amount:Math.min(monthlyCents,totalCents-i*monthlyCents)/100}});return {rows,terms:doc.paymentTerms||"",instructions:doc.paymentInstructions??brand.defaultPaymentInstructions??"",separateDeposit:0,multiple:rows.length>1,dueDateLabel:"Invoice due date"}}catch{}}
+ if(doc.monthlyPayment){const {amount,firstDate}=doc.monthlyPayment;try{const totalCents=Math.round(t.total*100),monthlyCents=Math.round(amount*100),count=Math.ceil(totalCents/monthlyCents);if(!Number.isInteger(count)||count<1||count>360)throw Error("Invalid monthly plan");const [year,month,day]=firstDate.split("-").map(Number);const rows=Array.from({length:count},(_,i)=>{const end=new Date(Date.UTC(year,month+i,0)).getUTCDate(),date=new Date(Date.UTC(year,month-1+i,Math.min(day,end))).toISOString().slice(0,10);return {label:(i===count-1?"Final payment":"Monthly payment "+(i+1))+" · "+date,amount:Math.min(monthlyCents,totalCents-i*monthlyCents)/100}});return {rows,terms:doc.paymentTerms||"",instructions:paymentInstructionsForDocument(doc,brand),separateDeposit:0,multiple:rows.length>1,dueDateLabel:"Invoice due date"}}catch{}}
  const stages=paymentStages(doc,t.total),deposit=depositAmount(doc,t.total);
  const duplicateDeposit=deposit>0&&stages.length>1&&Math.abs(stages[0].amount-deposit)<.005;
  const multiple=stages.length>1;
@@ -44,7 +56,7 @@ export function paymentPresentation(doc,t,brand={}){
  ]:[];
  const defaultTerms=String(doc.paymentTerms??brand.defaultPaymentTerms??'').trim();
  const terms=rows.length>1&&/^due on receipt[.!]?$/i.test(defaultTerms)?'':defaultTerms;
- let instructions=String(doc.paymentInstructions??brand.defaultPaymentInstructions??'').trim();
+ let instructions=paymentInstructionsForDocument(doc,brand);
  // Only remove an exact, fully understood duplicate of the two amounts. Custom terms stay intact.
  const amountText=n=>'$'+Number(n).toLocaleString('en-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(rows.length===2&&rows[0].label==='Deposit'){

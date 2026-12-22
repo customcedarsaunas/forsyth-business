@@ -19,7 +19,7 @@ import {WebView} from "react-native-webview";
 import * as MailComposer from "expo-mail-composer";
 import * as SMS from "expo-sms";
 import {shareDocument,printDocument,namedDocumentFile} from "./src/lib/pdf";
-import {customerFacingBrand,paymentPresentation} from "./src/lib/documentPresentation";
+import {customerFacingBrand,paymentPresentation,managedPaymentInstructions,paymentInstructionsForDocument} from "./src/lib/documentPresentation";
 import {salesDocuments,documentParty,documentStatus,groupSalesByYear,rowStatus,recordedPayments,displayDate} from "./src/lib/salesNavigation";
 import {LINK_URL,useInvoiceLinks,createInvoiceLink,revokeInvoiceLink,shareInvoiceLink} from "./src/lib/invoiceLinks";
 import {linkState,latestInvoiceLinks,openedDateTime} from "./src/lib/invoiceLinkStatus";
@@ -203,7 +203,7 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
    if(processing.current)return;
    processing.current=true;
    try{recordPaymentFor(latest.current,d.id,raw,paymentDate,entryId);}catch(error){processing.current=false;return Alert.alert("Check payment",error.message)}
-   setState(current=>{try{return recordPaymentFor(current,d.id,raw,paymentDate,entryId)}catch{return current}});
+   setState(current=>{try{const prepared={...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="draft"?{...x,paymentInstructions:paymentInstructionsForDocument(x,customerFacingBrand(current.brands.find(b=>b.id===x.brandId)))}:x)};return recordPaymentFor(prepared,d.id,raw,paymentDate,entryId)}catch{return current}});
    setPaymentAmount("");
   };
   if(d.status==="draft")Alert.alert("Record payment on this draft?","This records money already received and moves the invoice out of Draft.",[{text:"Cancel",style:"cancel"},{text:"Record",onPress:commit}]);else commit();
@@ -211,7 +211,7 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
  const {job,name}=documentParty(state,d),t=documentTotals(d,state.settings);
  const statusTone=d.status==="paid"?"good":d.status==="draft"?"warn":"neutral";
  const doShare=async()=>{if(sharing)return;setSharing(true);try{await shareDocument(state,d)}catch(e){Alert.alert("Could not create PDF",String(e.message||e))}finally{setSharing(false)}};
- const markSent=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="draft"?{...x,status:"sent"}:x)}));
+ const markSent=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="draft"?{...x,paymentInstructions:paymentInstructionsForDocument(x,customerFacingBrand(current.brands.find(b=>b.id===x.brandId))),status:"sent"}:x)}));
  const accept=()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="sent"?{...x,status:"accepted"}:x)}));
  const invoiceFromEstimate=()=>{
    const id=String(Date.now());
@@ -304,7 +304,7 @@ function Reports({state}){
 
 function More({state,setState,setModal,setTab,cloudStatus,cloudBusy}){
  return <><H1>More</H1><View style={[styles.listPanel,{marginTop:10}]}>{[["Clients",()=>setTab("Clients")],["Jobs",()=>setTab("Jobs")],["Payments",()=>setTab("Payments")],["Mileage",()=>setTab("Mileage")],["Tax & Reports",()=>setTab("Tax")],["Assistant",()=>setModal({kind:"assistant"})],["Backup & export",()=>setTab("Backup")]].map(([label,action])=><TouchableOpacity key={label} accessibilityRole="button" onPress={action} style={styles.clientRow}><Text style={styles.clientName}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</View>
- <H2>Business profiles</H2>{state.brands.map(b=><Card key={b.id}><View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{b.displayName}</Text><Small>{b.legalName}</Small><Small>GST/HST {b.gstNumber||"—"} · PST {b.pstNumber||"not entered"}</Small></View><Button title="Edit" kind="soft" small onPress={()=>setModal({kind:"brandEdit",id:b.id})}/></View></Card>)}
+ <H2>Business profiles</H2>{state.brands.map(b=><Card key={b.id}><View style={styles.space}><View style={{flex:1}}><Text style={styles.cardTitle}>{b.displayName}</Text><Small>{b.legalName}</Small><Small>GST # {b.gstNumber||"—"} · PST {b.pstNumber||"not entered"}</Small></View><Button title="Edit" kind="soft" small onPress={()=>setModal({kind:"brandEdit",id:b.id})}/></View></Card>)}
  <PricingDefaults state={state} setState={setState}/>
  <H2>Catalog & vendors</H2><Card><Row label="Reusable products/services" value={String(state.catalog.length)}/><Row label="Vendors" value={String(state.vendors.length)}/><Small>Catalog stores selling price, internal cost, tax treatment and supplier separately so customer PDFs never expose your cost.</Small></Card>
 
@@ -366,10 +366,11 @@ function DocForm({state,setState,type:initialType,close,existing,setModal}){
  const [paymentTerms,setPaymentTerms]=useState(existing?.paymentTerms??""),[footer,setFooter]=useState(existing?.footer??(existing?"":state.brands.find(b=>b.id===editingBrandId)?.defaultFooter??"Thank you for your business. For questions or payment arrangements, please contact John Forsyth using the contact details above."));
  const job=state.jobs.find(j=>j.id===jobId);
  const selectedCustomer=state.customers.find(c=>c.id===job?.customerId);
- const [jobName,setJobName]=useState(job?.name||""),[client,setClient]=useState(existing?.billTo?.name||selectedCustomer?.name||""),[email,setEmail]=useState(existing?.billTo?.email||selectedCustomer?.email||""),[phone,setPhone]=useState(existing?.billTo?.phone||selectedCustomer?.phone||""),[address,setAddress]=useState(existing?.billTo?.address||selectedCustomer?.address||""),[taxInclusive,setTaxInclusive]=useState(existing?.taxInclusive||false),[dueDate,setDueDate]=useState(existing?.dueDate||""),[lateFeeEnabled,setLateFeeEnabled]=useState(existing?.lateFeeEnabled||false),[lateFeeRate,setLateFeeRate]=useState(String(existing?.lateFeeRate??2)),[paymentInstructions,setPaymentInstructions]=useState(existing?.paymentInstructions??state.brands.find(b=>b.id===state.activeBrandId)?.defaultPaymentInstructions??""),[taxExemptNumber,setTaxExemptNumber]=useState(existing?.taxExemptNumber||"");
+ const [jobName,setJobName]=useState(job?.name||""),[client,setClient]=useState(existing?.billTo?.name||selectedCustomer?.name||""),[email,setEmail]=useState(existing?.billTo?.email||selectedCustomer?.email||""),[phone,setPhone]=useState(existing?.billTo?.phone||selectedCustomer?.phone||""),[address,setAddress]=useState(existing?.billTo?.address||selectedCustomer?.address||""),[taxInclusive,setTaxInclusive]=useState(existing?.taxInclusive||false),[dueDate,setDueDate]=useState(existing?.dueDate||""),[lateFeeEnabled,setLateFeeEnabled]=useState(existing?.lateFeeEnabled||false),[lateFeeRate,setLateFeeRate]=useState(String(existing?.lateFeeRate??2)),[taxExemptNumber,setTaxExemptNumber]=useState(existing?.taxExemptNumber||"");
  const importContact=async()=>{try{const c=await Contact.presentPicker();if(!c)return;const [name,emails,phones,addresses]=await Promise.all([c.getFullName(),c.getEmails(),c.getPhones(),c.getAddresses()]);setClient(name);setEmail(emails[0]?.address||"");setPhone(phones[0]?.number||"");const a=addresses[0];setAddress(a?[a.street,a.city,a.state||a.region,a.postcode,a.country].filter(Boolean).join(", "):"")}catch(e){Alert.alert("Contact import",String(e.message||e))}};
  const update=(id,key,value)=>setItems(current=>current.map(i=>i.id===id?{...i,[key]:value,...(["unitPrice","internalCost"].includes(key)?{markupBase:undefined}:{})}:i));
  const chooseJob=id=>{setJobId(id);const j=state.jobs.find(x=>x.id===id);const c=state.customers.find(x=>x.id===j?.customerId);setSecondaryEmail("");setJobName(j?.name||"");setClient(c?.name||"");setEmail(c?.email||"");setPhone(c?.phone||"");setAddress(c?.address||"");if(!existing)setItems(items.map(i=>({...i,taxCode:j?.taxProfile||"GST"})))};
+ const paymentInstructions=paymentInstructionsForDocument({...existing,status:existing?.status||"draft"},customerFacingBrand(state.brands.find(b=>b.id===editingBrandId)));
  const draft={...existing,id:existing?.id||"preview",type,number:existing?.type===type?existing.number:nextDocumentNumber(state,type),jobId,brandId:existing?.brandId||state.jobs.find(j=>j.id===existing?.jobId)?.brandId||state.activeBrandId,billTo:{name:client.trim(),email:email.trim(),phone,address},photos,taxInclusive,dueDate,lateFeeEnabled,lateFeeRate:Number(lateFeeRate),paymentInstructions,paymentTerms:paymentTerms||undefined,taxExemptNumber,status:existing?.status||"draft",date:existing?.date||today(),depositPct:Number(deposit),paymentPlan:plan===null?customPlan.split(/[\s,\/]+/).filter(Boolean).map(Number):plan,title:title||labelType(type),notes,footer,contacts:[...(secondaryEmail.trim()?[{name:"",role:"Additional billing",email:secondaryEmail.trim()}]:[]),...contacts.split("\n").filter(x=>x.trim()).map((line,index)=>{const p=line.split(/\s+[—-]\s+/);return {...((existing?.contacts||[]).filter(c=>c.role!=="Additional billing")[index]||{}),name:p[0]||"",role:p.length>2?p[1]:"",email:p.length>1?p[p.length-1]:p[0]?.includes("@")?p[0]:""}})],items:items.map(i=>({...i,qty:Number(i.qty)||0,unitPrice:Number(i.unitPrice)||0,internalCost:Number(i.internalCost)||0})),payments:existing?.payments||[]};
  const baseTotal=documentTotals(draft,state.settings).total;
  if(depositMode&&baseTotal>0&&Number(depositDollars)>0&&Number(depositDollars)<baseTotal){
@@ -436,7 +437,7 @@ function DocForm({state,setState,type:initialType,close,existing,setModal}){
  {depositMode&&baseTotal>0&&<Row label="Balance after deposit" value={money(Math.max(0,baseTotal-Number(depositDollars||0)))}/>}
  {type==="invoice"&&<><View style={styles.wrap}><Chip text={lateFeeEnabled?"Late fee on":"Late fee off"} active={lateFeeEnabled} onPress={()=>setLateFeeEnabled(!lateFeeEnabled)}/></View>{lateFeeEnabled&&<Field label="Late fee % per 30 days overdue" value={lateFeeRate} keyboardType="decimal-pad" onChangeText={setLateFeeRate}/>}</>}
  <Field label="Tax exemption reference (if applicable)" value={taxExemptNumber} onChangeText={setTaxExemptNumber}/>
- <Field label="Payment instructions" value={paymentInstructions} multiline onChangeText={setPaymentInstructions}/>
+ <Small>Payment instructions are managed in More → Business profiles.</Small>
  { !monthly&&!depositMode&&<Field label="Deposit included in schedule (%)" value={deposit} keyboardType="decimal-pad" onChangeText={setDeposit}/>}
  <Field label="Payment terms (optional override)" value={paymentTerms} multiline onChangeText={setPaymentTerms}/>
  </Card></>}
@@ -474,7 +475,7 @@ function SendDocument({state,setState,d,close}){
    const result=mode==="email"?await MailComposer.composeAsync({recipients,subject,body,attachments:[file.uri],preferredSendingEmailAddress:brand.email}):await SMS.sendSMSAsync(recipients,body,{attachments:{uri:file.uri,mimeType:"application/pdf",filename:file.name}});
    if((result.status||result.result)==="sent"){
     const sentAt=new Date().toISOString(),event={channel:mode,recipients,sentAt,subject:mode==="email"?subject:undefined,requestedSender:mode==="email"?brand.email:undefined};
-    setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,status:x.status==="draft"?"sent":x.status,sentAt,sendHistory:[...(x.sendHistory||[]),event]}:x)}));
+    setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,paymentInstructions:paymentInstructionsForDocument(x,brand),status:x.status==="draft"?"sent":x.status,sentAt,sendHistory:[...(x.sendHistory||[]),event]}:x)}));
     close();
    }else if(!["cancelled","saved"].includes(result.status||result.result))Alert.alert("Send not confirmed","The document has not been marked sent.");
   }catch(error){Alert.alert("Could not send",String(error.message||error))}finally{setBusy(false)}
@@ -490,7 +491,7 @@ function DocumentHistory({d,links,close}){
 }
 
 function DraftPreview({state,draft,close,saved=false}){
- const brand=customerFacingBrand(state.brands.find(b=>b.id===draft.brandId)),t=documentTotals(draft,state.settings);
+ const brand=customerFacingBrand(state.brands.find(b=>b.id===draft.brandId),{forDocument:true}),t=documentTotals(draft,state.settings);
  const job=state.jobs.find(j=>j.id===draft.jobId),customer=draft.billTo||state.customers.find(c=>c.id===job?.customerId)||{};
  const payment=paymentPresentation(draft,t,brand);
  const [busy,setBusy]=useState(false),[pdfUri,setPdfUri]=useState(""),[pdfError,setPdfError]=useState("");
@@ -503,7 +504,7 @@ function DraftPreview({state,draft,close,saved=false}){
   {Platform.OS==="ios"?<View style={{height:Math.max(360,height-230),marginTop:12,backgroundColor:"#fff"}}>{pdfError?<Small>Could not display PDF: {pdfError}. Use Print preview.</Small>:pdfUri?<WebView source={{uri:pdfUri}} allowingReadAccessToURL={pdfUri} originWhitelist={["file://*","about:blank"]} onShouldStartLoadWithRequest={r=>r.url===pdfUri||r.url==="about:blank"} onError={()=>setPdfError("PDF viewer unavailable")} style={{flex:1}}/>:<Small>Preparing printable PDF…</Small>}</View>:<Card style={{marginTop:14,padding:18}}>
    <Image source={brandLogo(brand)} style={styles.previewLogo} resizeMode="contain"/>
    <Text style={styles.cardTitle}>{brand.displayName}</Text>
-   {[brand.address,brand.email,brand.phone,brand.website,brand.gstNumber?"GST/HST: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}
+   {[brand.address,brand.email,brand.phone,brand.website,brand.gstNumber?"GST #: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}
    <H1>{labelType(draft.type)}</H1><Small>{draft.number} · {draft.date}{draft.dueDate?" · "+payment.dueDateLabel+" "+draft.dueDate:""}</Small>
    <H2>Bill to</H2><Text style={styles.cardTitle}>{customer.name||"Client not entered"}</Text>{[customer.email,customer.phone,customer.address].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}{(draft.contacts||[]).map((contact,index)=><Small key={index}>{[contact.name,contact.role,contact.email].filter(Boolean).join(" · ")}</Small>)}
    <H2>{draft.title||"Items"}</H2>
@@ -606,7 +607,7 @@ function BrandEdit({state,setState,id,close}){
  const orig=customerFacingBrand(state.brands.find(b=>b.id===id)),[b,setB]=useState({...orig});
  const pickLogo=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:1});if(!r.canceled)setB({...b,logoUri:await keepPhoto(r.assets[0].uri)})};
  const save=()=>{setState(current=>({...current,brands:current.brands.map(x=>x.id===id?b:x)}));close()};
- return <><Field label="Customer-facing name" value={b.displayName} onChangeText={v=>setB({...b,displayName:v})}/><Field label="Legal name" value={b.legalName} onChangeText={v=>setB({...b,legalName:v})}/><Field label="Email" value={b.email} onChangeText={v=>setB({...b,email:v})}/><Field label="Phone" value={b.phone} onChangeText={v=>setB({...b,phone:v})}/><Field label="Business mailing address" value={b.address||""} multiline onChangeText={v=>setB({...b,address:v})}/><Field label="Website" value={b.website} onChangeText={v=>setB({...b,website:v})}/><Field label="GST/HST registration" value={b.gstNumber} onChangeText={v=>setB({...b,gstNumber:v})}/><Field label="PST registration" value={b.pstNumber} onChangeText={v=>setB({...b,pstNumber:v})}/><Field label="Default email / text message" value={b.defaultSendMessage||""} multiline onChangeText={v=>setB({...b,defaultSendMessage:v})}/><Field label="Default invoice footer" value={b.defaultFooter??"Thank you for your business. For questions or payment arrangements, please contact John Forsyth using the contact details above."} multiline onChangeText={v=>setB({...b,defaultFooter:v})}/><Field label="Default warranty / message" value={b.defaultMessage||""} multiline onChangeText={v=>setB({...b,defaultMessage:v})}/><Field label="Payment terms" multiline value={b.defaultPaymentTerms} onChangeText={v=>setB({...b,defaultPaymentTerms:v})}/><Field label="Payment instructions" multiline value={b.defaultPaymentInstructions} onChangeText={v=>setB({...b,defaultPaymentInstructions:v})}/><Button title={b.logoUri?"Change exact logo":"Choose exact logo file"} kind="soft" onPress={pickLogo}/><View style={{height:10}}/><Button title="Save business profile" onPress={save}/></>;
+ return <><Field label="Customer-facing name" value={b.displayName} onChangeText={v=>setB({...b,displayName:v})}/><Field label="Legal name" value={b.legalName} onChangeText={v=>setB({...b,legalName:v})}/><Field label="Email" value={b.email} onChangeText={v=>setB({...b,email:v})}/><Field label="Phone" value={b.phone} onChangeText={v=>setB({...b,phone:v})}/><Field label="Business mailing address" value={b.address||""} multiline onChangeText={v=>setB({...b,address:v})}/><Field label="Website" value={b.website} onChangeText={v=>setB({...b,website:v})}/><Field label="GST number" value={b.gstNumber} onChangeText={v=>setB({...b,gstNumber:v})}/><Field label="PST registration" value={b.pstNumber} onChangeText={v=>setB({...b,pstNumber:v})}/><Field label="Default email / text message" value={b.defaultSendMessage||""} multiline onChangeText={v=>setB({...b,defaultSendMessage:v})}/><Field label="Default invoice footer" value={b.defaultFooter??"Thank you for your business. For questions or payment arrangements, please contact John Forsyth using the contact details above."} multiline onChangeText={v=>setB({...b,defaultFooter:v})}/><Field label="Default warranty / message" value={b.defaultMessage||""} multiline onChangeText={v=>setB({...b,defaultMessage:v})}/><Field label="Payment terms" multiline value={b.defaultPaymentTerms} onChangeText={v=>setB({...b,defaultPaymentTerms:v})}/><Field label="Default payment instructions" multiline value={b.defaultPaymentInstructions||managedPaymentInstructions(b)} onChangeText={v=>setB({...b,defaultPaymentInstructions:v})}/><Button title={b.logoUri?"Change exact logo":"Choose exact logo file"} kind="soft" onPress={pickLogo}/><View style={{height:10}}/><Button title="Save business profile" onPress={save}/></>;
 }
 
 const styles=StyleSheet.create({
