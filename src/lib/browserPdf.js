@@ -1,3 +1,4 @@
+import {documentFilename} from "./invoiceWorkflow";
 import {documentTotals,money} from './calc';
 import {customerFacingBrand,paymentPresentation} from './documentPresentation';
 // The browser renders the same invoice fields to high-resolution letter pages.
@@ -83,13 +84,14 @@ export async function renderBrowserPdf(state,doc){
  y+=10;if(payment.rows.length){paragraph('Payment schedule',{bold:true});for(const item of payment.rows)row(item.label,money(item.amount));}
  if(payment.separateDeposit)row('Separate deposit requested',money(payment.separateDeposit));paragraph(payment.terms);
  if(payment.instructions){y+=6;paragraph('Payment instructions',{bold:true});paragraph(payment.instructions);}
+ if(doc.footer){y+=10;paragraph(doc.footer)}
  for(const uri of doc.photos||[]){y+=12;await image(uri,W,490)}
  finish();return jpegPagesToPdf(pages);
 }
 export async function browserPdfBase64(state,doc){return toBase64(await renderBrowserPdf(state,doc))}
 export async function downloadBrowserPdf(state,doc){
  const pdf=await renderBrowserPdf(state,doc);
- const name=String(doc.number||'invoice').replace(/[^a-zA-Z0-9.-]/g,'_')+'.pdf';
+ const name=documentFilename(doc,state.jobs.find(j=>j.id===doc.jobId),state.brands.find(b=>b.id===doc.brandId));
  const file=new File([pdf],name,{type:'application/pdf'});
  if(navigator.userActivation?.isActive&&navigator.canShare?.({files:[file]})){
   try{await navigator.share({files:[file],title:doc.number});return}catch(e){if(e?.name==='AbortError')return}
