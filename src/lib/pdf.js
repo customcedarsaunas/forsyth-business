@@ -3,7 +3,7 @@ import {documentFilename} from "./invoiceWorkflow";
 import {Platform} from "react-native";
 import {browserPdfBase64,downloadBrowserPdf} from "./browserPdf";
 import {Asset} from "expo-asset";
-import {photoData} from "./photos";
+import {photoData,isPhotoAvailable} from "./photos";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import {documentTotals, money} from "./calc";
@@ -41,10 +41,11 @@ export function documentHtml(state, doc){
 }
 async function preparePrintable(state,doc){
  const brand=state.brands.find(b=>b.id===doc.brandId);let logoUri=brand.logoUri;
- if(!logoUri){const asset=Asset.fromModule(brand.id==="sauna"?require("../../assets/sauna.png"):require("../../assets/jfe.png"));await asset.downloadAsync();logoUri=asset.localUri||asset.uri;}
+ if(!logoUri||!isPhotoAvailable(logoUri)){const asset=Asset.fromModule(brand.id==="sauna"?require("../../assets/sauna.png"):require("../../assets/jfe.png"));await asset.downloadAsync();logoUri=asset.localUri||asset.uri;}
  const prepared={...state,brands:state.brands.map(b=>b.id===brand.id?{...b,logoUri:null}:b)};
  prepared.brands.find(b=>b.id===brand.id).logoUri=await photoData(logoUri);
- const photos=await Promise.all((doc.photos||[]).map(photoData));const items=await Promise.all((doc.items||[]).map(async i=>({...i,receiptUri:i.reimbursementMode&&i.receiptUri?await photoData(i.receiptUri):undefined})));return {state:prepared,doc:{...doc,photos,items}};
+ const photos=await Promise.all((doc.photos||[]).map(async(uri,index)=>{try{return await photoData(uri)}catch{throw Error("Photo "+(index+1)+" is unavailable. Edit the document → Photos to replace or remove it.")}}));
+ const items=await Promise.all((doc.items||[]).map(async i=>{try{return {...i,receiptUri:i.reimbursementMode&&i.receiptUri?await photoData(i.receiptUri):undefined}}catch{throw Error("Receipt for "+(i.description||"a line item")+" is unavailable. Edit that line to replace or remove the receipt.")}}));return {state:prepared,doc:{...doc,photos,items}};
 }
 async function printHtml(state,doc){const prepared=await preparePrintable(state,doc);return documentHtml(prepared.state,prepared.doc)}
 export async function namedDocumentFile(state,doc){

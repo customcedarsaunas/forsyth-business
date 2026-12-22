@@ -47,3 +47,11 @@ let paymentState=recordPaymentFor({...state,documents:[instalments]},'inst','200
 paymentState=recordPaymentFor(paymentState,'inst','250','2026-12-22','p2');instalments=paymentState.documents[0];schedule=paymentProgress(instalments,documentTotals(instalments,state.settings));assert.deepEqual(schedule.map(x=>x.remaining),[0,0,150,400]);assert(schedule[2].next);
 assert.equal(recordPaymentFor(paymentState,'inst','250','2026-12-22','p2'),paymentState);
 console.log('PASS: draft close and reopen, contacts, non-compounding markup, reimbursement classification, receipt validation, and scheduled/custom payments');
+const {managedPhotoName,managedPhotoReference}=await import('../src/lib/photoReferences.js');
+const photo='forsyth-photo-123456-abcd.jpg';
+assert.equal(managedPhotoName('file:///old-ios-container/Documents/'+photo),photo);
+assert.equal(managedPhotoName(managedPhotoReference(photo)),photo);
+assert.equal(managedPhotoName('file:///some/other.jpg'),null);
+assert.equal(managedPhotoName('https://example.test/'+photo),null);
+assert.equal(managedPhotoName('data:image/jpeg;base64,abc'),null);
+assert.equal(managedPhotoName('forsyth-photo://../../../other.jpg'),null);

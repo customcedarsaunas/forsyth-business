@@ -16,7 +16,7 @@ import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import {loadState,saveState,preserveRecoveryCopy} from "./src/lib/store";
 import {money,nextDocumentNumber,documentTotals,jobSummary,yearSummary,round2} from "./src/lib/calc";
-import {keepPhoto} from "./src/lib/photos";
+import {keepPhoto,resolvePhotoUri,isPhotoAvailable} from "./src/lib/photos";
 import {WebView} from "react-native-webview";
 import * as MailComposer from "expo-mail-composer";
 import * as SMS from "expo-sms";
@@ -32,7 +32,7 @@ import {localDate,validDate,scopedRecords,businessOverview,availableYears,record
 
 const TABS=["Home","Invoices","Estimates","Bookkeeping","More"];
 const activeTab=t=>["Expenses","Mileage","Tax","Jobs","Payments","Backup"].includes(t)?"Bookkeeping":TABS.includes(t)?t:"More";
-const brandLogo=b=>b.logoUri?{uri:b.logoUri}:b.id==="sauna"?require("./assets/sauna.png"):require("./assets/jfe.png");
+const brandLogo=b=>b.logoUri&&isPhotoAvailable(b.logoUri)?{uri:resolvePhotoUri(b.logoUri)}:b.id==="sauna"?require("./assets/sauna.png"):require("./assets/jfe.png");
 const today=()=>localDate();
 
 export default function App(){
@@ -470,7 +470,7 @@ function DocForm({state,setState,type:initialType,close,existing,setModal,closeR
  {expensePicker===i.id&&state.expenses.filter(e=>expenseAvailable(state,e,editingBrandId,existing?.id,type,items,i.id)&&(!e.agencyDisbursement||i.reimbursementMode==="agency")).slice().reverse().map(e=><TouchableOpacity key={e.id} style={styles.menuRow} onPress={()=>{setItems(current=>current.map(x=>x.id===i.id?{...x,expenseId:e.id,receiptUri:undefined,description:x.description||[e.vendor,e.description].filter(Boolean).join(" · "),...(x.reimbursementMode==="agency"?{qty:"1",unit:"ea",unitPrice:String(expenseGross(e)),internalCost:String(expenseGross(e))}:{})}:x));setExpensePicker(null)}}><Text style={[styles.menuText,{flex:1}]}>{e.vendor} · {e.date} · {money(expenseGross(e))}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}
  {!!i.expenseId&&!!state.expenses.find(e=>e.id===i.expenseId)?.receiptUri&&<Button title="Include linked receipt in PDF" small kind="soft" onPress={()=>update(i.id,"receiptUri",state.expenses.find(e=>e.id===i.expenseId).receiptUri)}/>}
  <Button title={i.receiptUri?"Replace receipt photo":"Attach receipt photo"} small kind="soft" onPress={async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)update(i.id,"receiptUri",await keepPhoto(r.assets[0].uri))}catch(error){Alert.alert("Receipt photo",String(error.message||error))}}}/>
- {!!i.receiptUri&&<><Image source={{uri:i.receiptUri}} style={{height:160,width:"100%"}} resizeMode="contain"/><Small>Receipt included in customer PDF. Review it before sending.</Small><Button title="Remove receipt" small kind="soft" onPress={()=>update(i.id,"receiptUri",undefined)}/></>}
+ {!!i.receiptUri&&<>{isPhotoAvailable(i.receiptUri)?<Image source={{uri:resolvePhotoUri(i.receiptUri)}} style={{height:160,width:"100%"}} resizeMode="contain"/>:<Small style={{color:C.red}}>Receipt missing — replace it before sending.</Small>}<Small>Receipt included in customer PDF. Review it before sending.</Small><Button title="Remove receipt" small kind="soft" onPress={()=>update(i.id,"receiptUri",undefined)}/></>}
  </>}
  {items.length>1&&<Button title="Remove line" kind="danger" onPress={()=>{setItems(items.filter(x=>x.id!==i.id));setEditorPage("")}}/>}</Card>)}
  </>}
@@ -485,7 +485,7 @@ function DocForm({state,setState,type:initialType,close,existing,setModal,closeR
  { !monthly&&!depositMode&&<Field label="Deposit included in schedule (%)" value={deposit} keyboardType="decimal-pad" onChangeText={setDeposit}/>}
  <Field label="Payment terms (optional override)" value={paymentTerms} multiline onChangeText={setPaymentTerms}/>
  </Card></>}
- {editorPage==="photos"&&<><Button title="Attach photo" kind="soft" onPress={async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setPhotos([...photos,await keepPhoto(r.assets[0].uri)])}catch(e){Alert.alert("Photo",String(e.message||e))}}}/>{photos.map((uri,index)=><View key={uri} style={{marginTop:10}}><Image source={{uri}} style={{height:160,width:"100%"}} resizeMode="contain"/><Button title="Remove photo" kind="soft" small onPress={()=>setPhotos(photos.filter((_,i)=>i!==index))}/></View>)}
+ {editorPage==="photos"&&<><Button title="Attach photo" kind="soft" onPress={async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setPhotos([...photos,await keepPhoto(r.assets[0].uri)])}catch(e){Alert.alert("Photo",String(e.message||e))}}}/>{photos.map((uri,index)=><View key={uri} style={{marginTop:10}}>{isPhotoAvailable(uri)?<Image source={{uri:resolvePhotoUri(uri)}} style={{height:160,width:"100%"}} resizeMode="contain"/>:<Small style={{color:C.red}}>Photo {index+1} unavailable — replace or remove it.</Small>}<Button title="Replace photo" kind="soft" small onPress={async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled){const replacement=await keepPhoto(r.assets[0].uri);setPhotos(current=>current.map((x,n)=>n===index?replacement:x))}}catch(e){Alert.alert("Photo",String(e.message||e))}}}/><Button title="Remove photo" kind="soft" small onPress={()=>setPhotos(photos.filter((_,i)=>i!==index))}/></View>)}
  </>}
  {editorPage==="notes"&&<><Field label="Document notes" value={notes} multiline onChangeText={setNotes}/><Field label="Footer message" value={footer} multiline onChangeText={setFooter}/>
  </>}
@@ -547,7 +547,8 @@ function DraftPreview({state,draft,close,saved=false}){
  return <>
   <Button title={saved?"Back to document":"Back to editor"} kind="soft" onPress={close}/>{!saved&&<Button title="Print preview" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/>}
   {saved&&<View style={[styles.two,{marginTop:10}]}><View style={{flex:1}}><Button title="PDF / Share" disabled={busy} onPress={()=>perform(shareDocument)}/></View><View style={{flex:1}}><Button title="Print preview" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/></View></View>}
-  {Platform.OS==="ios"?<View style={{height:Math.max(360,height-230),marginTop:12,backgroundColor:"#fff"}}>{pdfError?<Small>Could not display PDF: {pdfError}. Use Print preview.</Small>:pdfUri?<WebView source={{uri:pdfUri}} allowingReadAccessToURL={pdfUri} originWhitelist={["file://*","about:blank"]} onShouldStartLoadWithRequest={r=>r.url===pdfUri||r.url==="about:blank"} onError={()=>setPdfError("PDF viewer unavailable")} style={{flex:1}}/>:<Small>Preparing printable PDF…</Small>}</View>:<Card style={{marginTop:14,padding:18}}>
+  {!!pdfError&&<Card><Small style={{color:C.red}}>PDF preview unavailable: {pdfError}</Small><Small>The document details below are preserved. Fix missing attachments before sharing or printing.</Small></Card>}
+  {Platform.OS==="ios"&&!pdfError?<View style={{height:Math.max(360,height-230),marginTop:12,backgroundColor:"#fff"}}>{pdfUri?<WebView source={{uri:pdfUri}} allowingReadAccessToURL={pdfUri} originWhitelist={["file://*","about:blank"]} onShouldStartLoadWithRequest={r=>r.url===pdfUri||r.url==="about:blank"} onError={()=>setPdfError("PDF viewer unavailable")} style={{flex:1}}/>:<Small>Preparing printable PDF…</Small>}</View>:<Card style={{marginTop:14,padding:18}}>
    <Image source={brandLogo(brand)} style={styles.previewLogo} resizeMode="contain"/>
    <Text style={styles.cardTitle}>{brand.displayName}</Text>
    {[brand.address,brand.email,brand.phone,brand.website,brand.gstNumber?"GST #: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}
@@ -563,7 +564,7 @@ function DraftPreview({state,draft,close,saved=false}){
    {!!payment.separateDeposit&&<Row label="Separate deposit requested" value={money(payment.separateDeposit)}/>}
    {!!payment.terms&&<Small style={{marginTop:10}}>{payment.terms}</Small>}
    {!!payment.instructions&&<><H2>Payment instructions</H2><Small>{payment.instructions}</Small></>}{!!draft.footer&&<Small style={{marginTop:15}}>{draft.footer}</Small>}
-   {(draft.photos||[]).map((uri,index)=><Image key={index} source={{uri}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>)}
+   {(draft.photos||[]).map((uri,index)=>isPhotoAvailable(uri)?<Image key={index} source={{uri:resolvePhotoUri(uri)}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>:<Small key={index}>Photo {index+1} missing.</Small>)}
   </Card>}
  </>;
 }
