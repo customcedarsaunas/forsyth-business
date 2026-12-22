@@ -1,3 +1,4 @@
+import {formatDateInput,applyMaterialMarkup,monthlyPlan,monthlyAmounts} from "./src/lib/invoiceWorkflow";
 import {AppAlert as Alert} from "./src/lib/alerts";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {SafeAreaView,KeyboardAvoidingView,Keyboard,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,StyleSheet,StatusBar,Linking} from "react-native";
@@ -29,7 +30,10 @@ const brandLogo=b=>b.logoUri?{uri:b.logoUri}:b.id==="sauna"?require("./assets/sa
 const today=()=>localDate();
 
 export default function App(){
-  const [state,setState]=useState(null),[tab,setTab]=useState("Home"),[modal,setModal]=useState(null),[chooseCompany,setChooseCompany]=useState(true),[cloudStatus,setCloudStatus]=useState("Automatic backup is off"),[cloudIsBusy,setCloudIsBusy]=useState(false);
+  const [state,setState]=useState(null),[tab,updateTab]=useState("Home"),[modal,setModal]=useState(null),[chooseCompany,setChooseCompany]=useState(true),[cloudStatus,setCloudStatus]=useState("Automatic backup is off"),[cloudIsBusy,setCloudIsBusy]=useState(false);
+ const previousTabs=useRef([]);
+ const setTab=next=>{if(next!==tab){previousTabs.current.push(tab);updateTab(next)}};
+ const goBack=()=>updateTab(previousTabs.current.pop()||"Home");
  const invoiceLinks=useInvoiceLinks(state?.activeBrandId);
  const cloudPending=useRef(null),cloudRunning=useRef(false),cloudEnabled=useRef(null);
  cloudEnabled.current=state?.cloudBackupUserId||null;
@@ -61,7 +65,7 @@ export default function App(){
       <Small style={{marginBottom:24}}>Choose your business</Small>
       <BrandPicker state={state} setState={setState} close={()=>{setChooseCompany(false);setTab("Home")}}/>
     </View>:<>
-    <View style={styles.header}>
+    <View style={styles.header}>{tab!=="Home"&&<Button title="‹ Back" small kind="soft" onPress={goBack}/>}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Switch company" onPress={()=>setModal({kind:"brand"})} style={styles.companyButton}>
         <Image source={brandLogo(brand)} style={styles.headerLogo} resizeMode="contain"/>
         <View style={{flex:1}}><Text numberOfLines={1} style={styles.brandName}>{brand.displayName}</Text><Text style={styles.brandTag}>{brand.division} · Switch company</Text></View><Text style={styles.chevron}>⌄</Text>
@@ -97,7 +101,7 @@ function Home({state,setModal,setTab}){
   </View>
   <Card><TouchableOpacity accessibilityRole="button" onPress={()=>setTab("Invoices")} style={{gap:5}}><Small>{summary.draftCount} {summary.draftCount===1?"draft invoice":"draft invoices"}</Small><Text style={styles.cardTitle}>{money(summary.draftTotal)} <Text style={{fontSize:12,color:C.muted}}>not issued ›</Text></Text></TouchableOpacity><View style={{height:10}}/><Row label="Recorded payments" value={money(summary.received)}/><Row label="Recorded expenses" value={money(summary.expenses)}/><Row label="Net recorded cash" value={money(summary.cash)} bold/></Card>
   <H2>Next job actions</H2>
-  <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Update job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobProgress",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs.</Small>}<TouchableOpacity accessibilityRole="button" style={styles.menuRow} onPress={()=>setTab("Jobs")}><Text style={styles.menuText}>All jobs</Text><Text style={styles.chevron}>›</Text></TouchableOpacity></Card>
+  <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Open job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobOverview",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs.</Small>}<TouchableOpacity accessibilityRole="button" style={styles.menuRow} onPress={()=>setTab("Jobs")}><Text style={styles.menuText}>All jobs</Text><Text style={styles.chevron}>›</Text></TouchableOpacity></Card>
   <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Clients & History","Clients"],["Bookkeeping","Bookkeeping"]].map(([label,destination])=><TouchableOpacity key={destination} accessibilityRole="button" onPress={()=>setTab(destination)} style={styles.menuRow}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>
  </>;
 }
@@ -172,16 +176,16 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
  useEffect(()=>{processing.current=false},[d.payments]);
  const duplicate=()=>{const id=String(Date.now());setState(current=>copyDocument(current,d.id,id,today()));setModal({kind:"doc",id,type:d.type})};
  const archive=()=>{setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,archived:!x.archived}:x)}));close()};
- const recordPayment=()=>{
+ const recordPayment=(raw=paymentAmount)=>{
   if(processing.current)return;
   if(!validDate(paymentDate)||paymentDate>today())return Alert.alert("Check payment date","Enter a valid date no later than today.");
   const entryId=String(Date.now());
-  try{recordPaymentFor(state,d.id,paymentAmount,paymentDate,entryId)}catch(error){return Alert.alert("Check payment",error.message)}
+  try{recordPaymentFor(state,d.id,raw,paymentDate,entryId)}catch(error){return Alert.alert("Check payment",error.message)}
   const commit=()=>{
    if(processing.current)return;
    processing.current=true;
-   try{recordPaymentFor(latest.current,d.id,paymentAmount,paymentDate,entryId);}catch(error){processing.current=false;return Alert.alert("Check payment",error.message)}
-   setState(current=>{try{return recordPaymentFor(current,d.id,paymentAmount,paymentDate,entryId)}catch{return current}});
+   try{recordPaymentFor(latest.current,d.id,raw,paymentDate,entryId);}catch(error){processing.current=false;return Alert.alert("Check payment",error.message)}
+   setState(current=>{try{return recordPaymentFor(current,d.id,raw,paymentDate,entryId)}catch{return current}});
    setPaymentAmount("");
   };
   if(d.status==="draft")Alert.alert("Record payment on this draft?","This records money already received and moves the invoice out of Draft.",[{text:"Cancel",style:"cancel"},{text:"Record",onPress:commit}]);else commit();
@@ -202,7 +206,7 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
   <Text style={styles.bigMoney}>{money(t.total)}</Text><Small>Subtotal {money(t.subtotal)} · GST {money(t.gst)} · PST {money(t.pst)}</Small>
   {d.type==="invoice"&&<Small>Paid {money(t.paid)} · Balance {money(t.balance)} · Next instalment {money(t.dueNow)}{t.lateFee>0?` · Late fee ${money(t.lateFee)}`:""}</Small>}
   <View style={{gap:8,marginVertical:14}}><Button title="Preview" onPress={()=>setModal({kind:"documentPreview",id:d.id})}/><View style={styles.two}><View style={{flex:1}}><Button title="Edit" kind="soft" onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/></View><View style={{flex:1}}><Button title="PDF / Share" kind="soft" disabled={sharing} onPress={doShare}/></View></View></View>
-  {d.type==="invoice"&&d.status!=="void"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Field label="Payment date (YYYY-MM-DD)" value={paymentDate} onChangeText={setPaymentDate}/><Button title="Record payment" kind="soft" onPress={recordPayment}/></>}
+  {d.type==="invoice"&&d.status!=="void"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Field label="Payment date (YYYY-MM-DD)" value={paymentDate} onChangeText={setPaymentDate}/><Button title="Record payment" kind="soft" onPress={()=>recordPayment()}/><Button title="Mark paid" onPress={()=>Alert.alert("Mark paid?", "Record "+money(t.balance)+" received on "+paymentDate+"?",[{text:"Cancel",style:"cancel"},{text:"Confirm",onPress:()=>recordPayment(String(t.balance))}])}/></>}
   {d.type==="invoice"&&!!d.payments?.length&&<><H2>Payment history</H2>{d.payments.map((p,index)=><Row key={p.id||index} label={displayDate(p.date)||"Date not recorded"} value={money(p.amount)}/>)}</>}
   {d.type==="invoice"&&<InvoiceLinkPanel state={state} doc={d} links={invoiceLinks}/>}
   <View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/>{d.status==="draft"&&<Button title="Mark sent" small onPress={markSent}/>}
@@ -308,7 +312,7 @@ function CloudPanel({state,setState,cloudStatus,cloudBusy}){
 }
 
 function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
- const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",documentPreview:"Preview",expense:"Add expense",mileage:"Log mileage",job:"New job",jobProgress:"Update job",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
+ const title={customer:"Client",brand:"Choose business",doc:`${modal.id?"Edit":"New"} ${labelType(modal.type)}`,document:"Document",documentPreview:"Preview",expense:"Add expense",mileage:"Log mileage",job:"New job",jobProgress:"Update job",jobOverview:"Job overview",assistant:"Assistant",brandEdit:"Business profile"}[modal.kind]||"";
  return <Modal transparent animationType="slide" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.back}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={modal.kind==="documentPreview"?()=>setModal({kind:"document",id:modal.id}):close} style={{padding:10}}><Text style={{fontWeight:"800",color:C.ink}}>Close</Text></TouchableOpacity></View>{modal.kind==="doc"?<DocForm state={state} setState={setState} type={modal.type} existing={state.documents.find(d=>d.id===modal.id)} close={close}/>:<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:40}}>
   {modal.kind==="customer"&&<CustomerForm state={state} setState={setState} id={modal.id} close={close}/>}
   {modal.kind==="brand"&&<BrandPicker state={state} setState={setState} close={close}/>}
@@ -317,6 +321,7 @@ function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
   {modal.kind==="expense"&&<ExpenseForm state={state} setState={setState} close={close}/>}
   {modal.kind==="mileage"&&<MileageForm state={state} setState={setState} close={close} prefill={modal.prefill}/>}
   {modal.kind==="job"&&<JobForm state={state} setState={setState} close={close}/>}
+  {modal.kind==="jobOverview"&&<><JobCard state={state} job={state.jobs.find(j=>j.id===modal.id)} detailed setModal={setModal}/><H2>Documents</H2>{state.documents.filter(d=>d.jobId===modal.id&&!d.archived).map(d=><Button key={d.id} title={labelType(d.type)+" "+d.number+" · "+money(documentTotals(d,state.settings).total)} kind="soft" onPress={()=>setModal({kind:"document",id:d.id})}/>)}</>}
   {modal.kind==="jobProgress"&&<JobProgressForm state={state} setState={setState} job={state.jobs.find(j=>j.id===modal.id)} close={close}/>}
   {modal.kind==="assistant"&&<AssistantForm state={state} setState={setState} close={close}/>}
   {modal.kind==="brandEdit"&&<BrandEdit state={state} setState={setState} id={modal.id} close={close}/>}
@@ -324,33 +329,36 @@ function ModalRouter({state,setState,modal,setModal,close,invoiceLinks}){
 }
 function BrandPicker({state,setState,close}){return <>{state.brands.map(b=><TouchableOpacity accessibilityRole="button" accessibilityLabel={b.displayName} key={b.id} style={styles.pickCard} onPress={()=>{setState(current=>({...current,activeBrandId:b.id}));close()}}><Image source={brandLogo(b)} style={styles.pickLogo} resizeMode="contain"/><View style={{flex:1}}><Text style={styles.cardTitle}>{b.displayName}</Text><Small>{b.division}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</>}
 
-function DocForm({state,setState,type,close,existing}){
+function DocForm({state,setState,type:initialType,close,existing}){
+ const [type,setType]=useState(initialType);
  const editingBrandId=existing?.brandId||state.jobs.find(j=>j.id===existing?.jobId)?.brandId||state.activeBrandId;
  const activeJobs=state.jobs.filter(j=>j.brandId===editingBrandId);
  const [jobId,setJobId]=useState(existing?.jobId||""),[title,setTitle]=useState(existing?.title||""),[notes,setNotes]=useState(existing?.notes??state.brands.find(b=>b.id===state.activeBrandId)?.defaultMessage??""),[contacts,setContacts]=useState((existing?.contacts||[]).map(c=>[c.name,c.role,c.email].filter(Boolean).join(" — ")).join("\n"));
  const [items,setItems]=useState(existing?.items?.map(i=>({...i,qty:String(i.qty),unitPrice:String(i.unitPrice),internalCost:String(i.internalCost||0)}))||[{id:"1",description:"",qty:"1",unit:"ea",unitPrice:"",internalCost:"0",taxCode:"GST",notes:""}]);
- const [details,setDetails]=useState({}),[jobPicker,setJobPicker]=useState(false),[jobQuery,setJobQuery]=useState(""),[previewOpen,setPreviewOpen]=useState(false);
+ const [details,setDetails]=useState({}),[jobPicker,setJobPicker]=useState(false),[jobQuery,setJobQuery]=useState(""),[previewOpen,setPreviewOpen]=useState(false),[showTitle,setShowTitle]=useState(false);
  const initialPlan=existing?.paymentPlan||[100];
  const presets=[[100],[50,50],[35,35,30],[50,40,10]];
  const [photos,setPhotos]=useState(existing?.photos||[]),[plan,setPlan]=useState(presets.some(p=>JSON.stringify(p)===JSON.stringify(initialPlan))?initialPlan:null),[customPlan,setCustomPlan]=useState(initialPlan.join("/")),[deposit,setDeposit]=useState(String(existing?.depositPct??(type==="estimate"?50:0)));
- const [depositMode,setDepositMode]=useState(false),[depositDollars,setDepositDollars]=useState("");
- const [paymentTerms,setPaymentTerms]=useState(existing?.paymentTerms??"");
+ const [depositMode,setDepositMode]=useState(false),[depositDollars,setDepositDollars]=useState(""),[monthly,setMonthly]=useState(!!existing?.monthlyPayment),[monthlyAmount,setMonthlyAmount]=useState(String(existing?.monthlyPayment?.amount||"")),[firstPayment,setFirstPayment]=useState(existing?.monthlyPayment?.firstDate||"");
+ const [paymentTerms,setPaymentTerms]=useState(existing?.paymentTerms??""),[footer,setFooter]=useState(existing?.footer??(existing?"":state.brands.find(b=>b.id===editingBrandId)?.defaultFooter??"Thank you for your business. For questions or payment arrangements, please contact John Forsyth using the contact details above."));
  const job=state.jobs.find(j=>j.id===jobId);
  const selectedCustomer=state.customers.find(c=>c.id===job?.customerId);
  const [jobName,setJobName]=useState(job?.name||""),[client,setClient]=useState(existing?.billTo?.name||selectedCustomer?.name||""),[email,setEmail]=useState(existing?.billTo?.email||selectedCustomer?.email||""),[phone,setPhone]=useState(existing?.billTo?.phone||selectedCustomer?.phone||""),[address,setAddress]=useState(existing?.billTo?.address||selectedCustomer?.address||""),[taxInclusive,setTaxInclusive]=useState(existing?.taxInclusive||false),[dueDate,setDueDate]=useState(existing?.dueDate||""),[lateFeeEnabled,setLateFeeEnabled]=useState(existing?.lateFeeEnabled||false),[lateFeeRate,setLateFeeRate]=useState(String(existing?.lateFeeRate??2)),[paymentInstructions,setPaymentInstructions]=useState(existing?.paymentInstructions??state.brands.find(b=>b.id===state.activeBrandId)?.defaultPaymentInstructions??""),[taxExemptNumber,setTaxExemptNumber]=useState(existing?.taxExemptNumber||"");
  const importContact=async()=>{try{const c=await Contact.presentPicker();if(!c)return;const [name,emails,phones,addresses]=await Promise.all([c.getFullName(),c.getEmails(),c.getPhones(),c.getAddresses()]);setClient(name);setEmail(emails[0]?.address||"");setPhone(phones[0]?.number||"");const a=addresses[0];setAddress(a?[a.street,a.city,a.state||a.region,a.postcode,a.country].filter(Boolean).join(", "):"")}catch(e){Alert.alert("Contact import",String(e.message||e))}};
- const update=(id,key,value)=>setItems(items.map(i=>i.id===id?{...i,[key]:value}:i));
+ const update=(id,key,value)=>setItems(current=>current.map(i=>i.id===id?{...i,[key]:value,...(["unitPrice","internalCost"].includes(key)?{markupBase:undefined}:{})}:i));
  const chooseJob=id=>{setJobId(id);const j=state.jobs.find(x=>x.id===id);const c=state.customers.find(x=>x.id===j?.customerId);setJobName(j?.name||"");setClient(c?.name||"");setEmail(c?.email||"");setPhone(c?.phone||"");setAddress(c?.address||"");if(!existing)setItems(items.map(i=>({...i,taxCode:j?.taxProfile||"GST"})))};
- const draft={...existing,id:existing?.id||"preview",type,number:existing?.number||nextDocumentNumber(state,type),jobId,brandId:existing?.brandId||state.jobs.find(j=>j.id===existing?.jobId)?.brandId||state.activeBrandId,billTo:{name:client.trim(),email:email.trim(),phone,address},photos,taxInclusive,dueDate,lateFeeEnabled,lateFeeRate:Number(lateFeeRate),paymentInstructions,paymentTerms:paymentTerms||undefined,taxExemptNumber,status:existing?.status||"draft",date:existing?.date||today(),depositPct:Number(deposit),paymentPlan:plan===null?customPlan.split(/[\s,\/]+/).filter(Boolean).map(Number):plan,title:title||items[0]?.description||"",notes,contacts:contacts.split("\n").filter(x=>x.trim()).map((line,index)=>{const p=line.split(/\s+[—-]\s+/);return {...(existing?.contacts?.[index]||{}),name:p[0]||"",role:p.length>2?p[1]:"",email:p.length>1?p[p.length-1]:""}}),items:items.map(i=>({...i,qty:Number(i.qty)||0,unitPrice:Number(i.unitPrice)||0,internalCost:Number(i.internalCost)||0})),payments:existing?.payments||[]};
+ const draft={...existing,id:existing?.id||"preview",type,number:existing?.type===type?existing.number:nextDocumentNumber(state,type),jobId,brandId:existing?.brandId||state.jobs.find(j=>j.id===existing?.jobId)?.brandId||state.activeBrandId,billTo:{name:client.trim(),email:email.trim(),phone,address},photos,taxInclusive,dueDate,lateFeeEnabled,lateFeeRate:Number(lateFeeRate),paymentInstructions,paymentTerms:paymentTerms||undefined,taxExemptNumber,status:existing?.status||"draft",date:existing?.date||today(),depositPct:Number(deposit),paymentPlan:plan===null?customPlan.split(/[\s,\/]+/).filter(Boolean).map(Number):plan,title:title||labelType(type),notes,footer,contacts:contacts.split("\n").filter(x=>x.trim()).map((line,index)=>{const p=line.split(/\s+[—-]\s+/);return {...(existing?.contacts?.[index]||{}),name:p[0]||"",role:p.length>2?p[1]:"",email:p.length>1?p[p.length-1]:p[0]?.includes("@")?p[0]:""}}),items:items.map(i=>({...i,qty:Number(i.qty)||0,unitPrice:Number(i.unitPrice)||0,internalCost:Number(i.internalCost)||0})),payments:existing?.payments||[]};
  const baseTotal=documentTotals(draft,state.settings).total;
  if(depositMode&&baseTotal>0&&Number(depositDollars)>0&&Number(depositDollars)<baseTotal){
   const pct=100*Number(depositDollars)/baseTotal;draft.depositPct=pct;draft.paymentPlan=[pct,100-pct];
  }
+ if(monthly){draft.depositPct=0;draft.monthlyPayment={amount:Number(monthlyAmount),firstDate:firstPayment};try{draft.paymentPlan=monthlyPlan(baseTotal,monthlyAmount)}catch{draft.paymentPlan=[100]}}else delete draft.monthlyPayment;
  const liveTotals=documentTotals(draft,state.settings);
  const save=()=>{
   if(!client.trim()||(!job&&!jobName.trim()))return Alert.alert("Enter a client and job name");
   if(items.some(i=>!i.description.trim()||!Number.isFinite(Number(i.qty))||Number(i.qty)<=0||!i.unitPrice.trim()||!Number.isFinite(Number(i.unitPrice))||Number(i.unitPrice)<0||!Number.isFinite(Number(i.internalCost))||Number(i.internalCost)<0))return Alert.alert("Check line items","Each line needs a description, positive quantity and a valid price.");
   if(depositMode&&(!Number.isFinite(Number(depositDollars))||Number(depositDollars)<=0||Number(depositDollars)>=baseTotal||round2(Number(depositDollars))!==Number(depositDollars)))return Alert.alert("Check deposit","Enter an exact dollar amount greater than zero and less than the total.");
+  if(monthly){try{monthlyAmounts(baseTotal,monthlyAmount);if(!validDate(firstPayment))throw Error("Choose a valid first payment date.")}catch(error){return Alert.alert("Monthly payment plan",error.message)}}
   const paymentPlan=draft.paymentPlan;
   if(!paymentPlan?.length||paymentPlan.some(n=>!Number.isFinite(n)||n<=0)||Math.abs(paymentPlan.reduce((a,b)=>a+b,0)-100)>.001)return Alert.alert("Check payment plan","Percentages must be positive and add up to 100.");
   if(dueDate&&!validDate(dueDate))return Alert.alert("Check due date","Use YYYY-MM-DD.");
@@ -364,14 +372,14 @@ function DocForm({state,setState,type,close,existing}){
   let savedJob=job;if(!savedJob){savedJob={id:String(Date.now())+"j",customerId:savedCustomer.id,brandId:editingBrandId,name:jobName.trim(),status:"active",taxProfile:items[0].taxCode,notes:"",site:"",budget:0};jobs.push(savedJob)}
   const billTo={name:client.trim(),email:email.trim(),phone,address};
   const currentDoc=existing&&current.documents.find(d=>d.id===existing.id);
-  const document={...draft,id:existing?.id||String(Date.now()),number:existing?.number||nextDocumentNumber(current,type),jobId:savedJob.id,brandId:editingBrandId,paymentPlan,billTo,gstRate:draft.gstRate??current.settings.gstRate,pstRate:draft.pstRate??current.settings.pstRate,payments:currentDoc?.payments||draft.payments,status:currentDoc?.status||draft.status};
+  const document={...draft,id:existing?.id||String(Date.now()),number:existing?.type===type?existing.number:nextDocumentNumber(current,type),jobId:savedJob.id,brandId:editingBrandId,paymentPlan,billTo,gstRate:draft.gstRate??current.settings.gstRate,pstRate:draft.pstRate??current.settings.pstRate,payments:currentDoc?.payments||draft.payments,status:currentDoc?.status||draft.status};
   if(document.type==="invoice"&&!["draft","void"].includes(document.status)){const total=documentTotals(document,current.settings);document.status=total.balance<=0?"paid":total.paid>0?"partial":"sent";}
   return {...current,customers,jobs,documents:existing?current.documents.map(d=>d.id===existing.id?document:d):[...current.documents,document]};});close();
  };
  if(previewOpen)return <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:20}}><DraftPreview state={state} draft={draft} close={()=>setPreviewOpen(false)}/></ScrollView>;
  return <View style={{flex:1}}>
  <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingBottom:12}}>
- <Small>{labelType(type)} {draft.number}</Small>
+ <Small>{labelType(type)} {draft.number}</Small>{(!existing||(existing.status==="draft"&&!existing.payments?.length))&&<View style={styles.wrap}><Chip text="Invoice" active={type==="invoice"} onPress={()=>setType("invoice")}/><Chip text="Estimate" active={type==="estimate"} onPress={()=>setType("estimate")}/></View>}
  <H2>Client & job</H2><Card>
  <TouchableOpacity accessibilityRole="button" onPress={()=>setJobPicker(!jobPicker)} style={styles.menuRow}><Text style={styles.menuText}>{job?job.name:"Choose an existing job"}</Text><Text style={styles.chevron}>{jobPicker?"⌃":"⌄"}</Text></TouchableOpacity>
  {jobPicker&&<><Field label="Search jobs" value={jobQuery} onChangeText={setJobQuery}/><Chip text="New client / job" active={!jobId} onPress={()=>{chooseJob("");setJobPicker(false)}}/>{activeJobs.filter(j=>[j.name,state.customers.find(c=>c.id===j.customerId)?.name].join(" ").toLowerCase().includes(jobQuery.toLowerCase())).map(j=><TouchableOpacity key={j.id} onPress={()=>{chooseJob(j.id);setJobPicker(false)}} style={styles.menuRow}><Text style={styles.menuText}>{j.name}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</>}
@@ -381,32 +389,32 @@ function DocForm({state,setState,type,close,existing}){
  <Button title="Import from phone contacts" kind="soft" onPress={importContact}/>
  <View style={{height:10}}/><Field label="Primary email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"/><Field label="Client phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/><Field label="Client address" value={address} onChangeText={setAddress}/>
  </Card>
- <H2>Document details</H2><Card><Field label="Document title" value={title} onChangeText={setTitle}/><Field label="Invoice due date (YYYY-MM-DD)" value={dueDate} onChangeText={setDueDate}/><View style={styles.wrap}><Chip text="Tax added" active={!taxInclusive} onPress={()=>setTaxInclusive(false)}/><Chip text="Tax included in prices" active={taxInclusive} onPress={()=>setTaxInclusive(true)}/></View></Card>
+ <H2>Document details</H2><Card><Chip text={showTitle?"Hide custom title":"Custom title (optional)"} onPress={()=>setShowTitle(v=>!v)}/>{showTitle&&<Field label="Document title" value={title} placeholder={labelType(type)} onChangeText={setTitle}/>}<Field label="Invoice due date (YYYY-MM-DD)" value={dueDate} onChangeText={setDueDate}/><View style={styles.wrap}><Chip text="Tax added" active={!taxInclusive} onPress={()=>setTaxInclusive(false)}/><Chip text="Tax included in prices" active={taxInclusive} onPress={()=>setTaxInclusive(true)}/></View></Card>
  <H2>Items</H2>
  {items.map((i,index)=><Card key={i.id}><Text style={[styles.cardTitle,{marginBottom:12}]}>Item {index+1}</Text>
  <Field label="Description" value={i.description} onChangeText={v=>update(i.id,"description",v)}/>
  <View style={styles.two}><View style={{flex:1}}><Field label="Quantity" value={i.qty} keyboardType="decimal-pad" onChangeText={v=>update(i.id,"qty",v)}/></View><View style={{flex:1}}><Field label="Unit" value={i.unit} placeholder="ea, km, hours, days" onChangeText={v=>update(i.id,"unit",v)}/></View></View>
  <Field label="Price per unit" value={i.unitPrice} keyboardType="decimal-pad" onChangeText={v=>update(i.id,"unitPrice",v)}/>
  <Row label="Line total" value={money((Number(i.qty)||0)*(Number(i.unitPrice)||0))} bold/>
- <View style={styles.wrap}><Chip text="Hourly default" onPress={()=>setItems(items.map(x=>x.id===i.id?{...x,unit:"hours",unitPrice:String(state.settings.labourRate)}:x))}/><Chip text="Mileage default" onPress={()=>setItems(items.map(x=>x.id===i.id?{...x,unit:"km",unitPrice:String(state.settings.mileageRate)}:x))}/></View>
+ <View style={styles.wrap}><Chip text="Hourly default" onPress={()=>setItems(items.map(x=>x.id===i.id?{...x,description:x.description||"Contractor Labour",unit:"hours",unitPrice:String(state.settings.labourRate||100),markupBase:undefined}:x))}/><Chip text="Mileage default" onPress={()=>setItems(items.map(x=>x.id===i.id?{...x,description:x.description||"Travel",unit:"km",unitPrice:String(state.settings.mileageRate||1),markupBase:undefined}:x))}/></View>
  <TouchableOpacity accessibilityRole="button" onPress={()=>setDetails(current=>({...current,[i.id]:!current[i.id]}))} style={styles.menuRow}><Text style={styles.menuText}>Cost & line notes</Text><Text style={styles.chevron}>{details[i.id]?"⌃":"⌄"}</Text></TouchableOpacity>
  {details[i.id]&&<><Field label="Internal cost per unit" value={i.internalCost} keyboardType="decimal-pad" onChangeText={v=>update(i.id,"internalCost",v)}/>
- <Button title={`Apply material markup (${state.settings.defaultMaterialMarkupPct}%)`} small kind="soft" onPress={()=>update(i.id,"unitPrice",String(round2(Number(i.internalCost||0)*(1+Number(state.settings.defaultMaterialMarkupPct||0)/100))))}/>
- <Field label="Line notes" value={i.notes||""} multiline onChangeText={v=>update(i.id,"notes",v)}/></>}
+ <Button title={`Apply material markup (${state.settings.defaultMaterialMarkupPct}%)`} small kind="soft" onPress={()=>{try{const next=applyMaterialMarkup(i,state.settings.defaultMaterialMarkupPct);setItems(current=>current.map(x=>x.id===i.id?next:x))}catch(error){Alert.alert("Material markup",error.message)}}}/>
+ </>}<Field label="Line notes (optional)" value={i.notes||""} multiline onChangeText={v=>update(i.id,"notes",v)}/>
  <View style={styles.wrap}>{["GST","GST_PST","PST","EXEMPT"].map(t=><Chip key={t} text={t==="GST_PST"?"GST + PST":t} active={i.taxCode===t} onPress={()=>update(i.id,"taxCode",t)}/>)}</View>
  {items.length>1&&<Button title="Remove line" kind="danger" onPress={()=>setItems(items.filter(x=>x.id!==i.id))}/>}</Card>)}
  <Button title="Add line" kind="soft" onPress={()=>setItems([...items,{id:String(Date.now()),description:"",qty:"1",unit:"ea",unitPrice:"",internalCost:"0",notes:"",taxCode:job?.taxProfile||"GST"}])}/>
- <H2>Payment plan</H2><Card><View style={styles.wrap}>{presets.map(p=><Chip key={p.join("/")} text={p.join("/")} active={!depositMode&&JSON.stringify(plan)===JSON.stringify(p)} onPress={()=>{setDepositMode(false);setPlan(p);setDeposit(String(p.length>1?p[0]:0))}}/>)}<Chip text="Custom %" active={!depositMode&&plan===null} onPress={()=>{setDepositMode(false);setCustomPlan((draft.paymentPlan||[100]).join("/"));setPlan(null)}}/><Chip text="Deposit amount" active={depositMode} onPress={()=>{setDepositDollars(String(round2(baseTotal*Number(deposit||0)/100)||""));setDepositMode(true)}}/></View>
- {depositMode?<Field label="Deposit amount ($)" value={depositDollars} keyboardType="decimal-pad" onChangeText={setDepositDollars}/>:plan===null&&<Field label="Payment percentages" value={customPlan} placeholder="50/40/10" onChangeText={v=>{setCustomPlan(v);const first=Number(v.split(/[\s,\/]+/)[0]);if(Number.isFinite(first))setDeposit(String(first===100?0:first))}}/>}
+ <H2>Payment plan</H2><Card><View style={styles.wrap}>{presets.map(p=><Chip key={p.join("/")} text={p.join("/")} active={!monthly&&!depositMode&&JSON.stringify(plan)===JSON.stringify(p)} onPress={()=>{setMonthly(false);setDepositMode(false);setPlan(p);setDeposit(String(p.length>1?p[0]:0))}}/>)}<Chip text="Custom %" active={!monthly&&!depositMode&&plan===null} onPress={()=>{setMonthly(false);setDepositMode(false);setCustomPlan((draft.paymentPlan||[100]).join("/"));setPlan(null)}}/><Chip text="Deposit amount" active={depositMode} onPress={()=>{setMonthly(false);setDepositDollars(String(round2(baseTotal*Number(deposit||0)/100)||""));setDepositMode(true)}}/><Chip text="Monthly amount" active={monthly} onPress={()=>{setDepositMode(false);setMonthly(true)}}/></View>
+ {monthly?<><Field label="Monthly payment ($)" keyboardType="decimal-pad" value={monthlyAmount} onChangeText={setMonthlyAmount}/><Field label="First payment date (YYYY-MM-DD)" value={firstPayment} onChangeText={setFirstPayment}/></>:depositMode?<Field label="Deposit amount ($)" value={depositDollars} keyboardType="decimal-pad" onChangeText={setDepositDollars}/>:plan===null&&<Field label="Payment percentages" value={customPlan} placeholder="50/40/10" onChangeText={v=>{setCustomPlan(v);const first=Number(v.split(/[\s,\/]+/)[0]);if(Number.isFinite(first))setDeposit(String(first===100?0:first))}}/>}
  {depositMode&&baseTotal>0&&<Row label="Balance after deposit" value={money(Math.max(0,baseTotal-Number(depositDollars||0)))}/>}
  {type==="invoice"&&<><View style={styles.wrap}><Chip text={lateFeeEnabled?"Late fee on":"Late fee off"} active={lateFeeEnabled} onPress={()=>setLateFeeEnabled(!lateFeeEnabled)}/></View>{lateFeeEnabled&&<Field label="Late fee % per 30 days overdue" value={lateFeeRate} keyboardType="decimal-pad" onChangeText={setLateFeeRate}/>}</>}
  <Field label="Tax exemption reference (if applicable)" value={taxExemptNumber} onChangeText={setTaxExemptNumber}/>
  <Field label="Payment instructions" value={paymentInstructions} multiline onChangeText={setPaymentInstructions}/>
- { !depositMode&&<Field label="Deposit included in schedule (%)" value={deposit} keyboardType="decimal-pad" onChangeText={setDeposit}/>}
+ { !monthly&&!depositMode&&<Field label="Deposit included in schedule (%)" value={deposit} keyboardType="decimal-pad" onChangeText={setDeposit}/>}
  <Field label="Payment terms (optional override)" value={paymentTerms} multiline onChangeText={setPaymentTerms}/>
  </Card><H2>Photos</H2><Button title="Attach photo" kind="soft" onPress={async()=>{try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:.8});if(!r.canceled)setPhotos([...photos,await keepPhoto(r.assets[0].uri)])}catch(e){Alert.alert("Photo",String(e.message||e))}}}/>{photos.map((uri,index)=><View key={uri} style={{marginTop:10}}><Image source={{uri}} style={{height:160,width:"100%"}} resizeMode="contain"/><Button title="Remove photo" kind="soft" small onPress={()=>setPhotos(photos.filter((_,i)=>i!==index))}/></View>)}
- <Field label="Additional contacts" value={contacts} multiline placeholder="Name — Role — email" onChangeText={setContacts}/>
- <Field label="Document notes" value={notes} multiline onChangeText={setNotes}/>
+ <Field label="Additional contacts / billing emails" value={contacts} multiline placeholder="One email per line, or Name — Role — email" onChangeText={setContacts}/>
+ <Field label="Document notes" value={notes} multiline onChangeText={setNotes}/><Field label="Footer message" value={footer} multiline onChangeText={setFooter}/>
  <Card><Row label="Subtotal" value={money(liveTotals.subtotal)}/><Row label="GST" value={money(liveTotals.gst)}/><Row label="PST" value={money(liveTotals.pst)}/><Row label="Total" value={money(liveTotals.total)} bold/></Card>
  </ScrollView>
  <View style={styles.editorFooter}><View style={styles.space}><Small>Document total</Small><Text style={styles.rowAmount}>{money(liveTotals.total)}</Text></View><View style={styles.two}><View style={{flex:1}}><Button title={`Preview ${labelType(type)}`} kind="soft" onPress={()=>setPreviewOpen(true)}/></View><View style={{flex:1}}><Button title={existing?"Save changes":"Save draft"} onPress={save}/></View></View></View>
@@ -421,8 +429,8 @@ function DraftPreview({state,draft,close,saved=false}){
  const [busy,setBusy]=useState(false);
  const perform=async action=>{setBusy(true);try{await action(state,draft)}catch(error){Alert.alert("PDF",String(error.message||error))}finally{setBusy(false)}};
  return <>
-  <Button title={saved?"Back to document":"Back to editor"} kind="soft" onPress={close}/>
-  {saved&&<View style={[styles.two,{marginTop:10}]}><View style={{flex:1}}><Button title="PDF / Share" disabled={busy} onPress={()=>perform(shareDocument)}/></View><View style={{flex:1}}><Button title="Print" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/></View></View>}
+  <Button title={saved?"Back to document":"Back to editor"} kind="soft" onPress={close}/>{!saved&&<Button title="Print preview" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/>}
+  {saved&&<View style={[styles.two,{marginTop:10}]}><View style={{flex:1}}><Button title="PDF / Share" disabled={busy} onPress={()=>perform(shareDocument)}/></View><View style={{flex:1}}><Button title="Print preview" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/></View></View>}
   <Card style={{marginTop:14,padding:18}}>
    <Image source={brandLogo(brand)} style={styles.previewLogo} resizeMode="contain"/>
    <Text style={styles.cardTitle}>{brand.displayName}</Text>
@@ -438,7 +446,7 @@ function DraftPreview({state,draft,close,saved=false}){
    {!!payment.rows.length&&<><H2>Payment schedule</H2>{payment.rows.map((stage,index)=><Row key={index} label={stage.label} value={money(stage.amount)}/>)}</>}
    {!!payment.separateDeposit&&<Row label="Separate deposit requested" value={money(payment.separateDeposit)}/>}
    {!!payment.terms&&<Small style={{marginTop:10}}>{payment.terms}</Small>}
-   {!!payment.instructions&&<><H2>Payment instructions</H2><Small>{payment.instructions}</Small></>}
+   {!!payment.instructions&&<><H2>Payment instructions</H2><Small>{payment.instructions}</Small></>}{!!draft.footer&&<Small style={{marginTop:15}}>{draft.footer}</Small>}
    {(draft.photos||[]).map((uri,index)=><Image key={index} source={{uri}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>)}
   </Card>
  </>;
@@ -499,7 +507,7 @@ function BrandEdit({state,setState,id,close}){
  const orig=customerFacingBrand(state.brands.find(b=>b.id===id)),[b,setB]=useState({...orig});
  const pickLogo=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:1});if(!r.canceled)setB({...b,logoUri:await keepPhoto(r.assets[0].uri)})};
  const save=()=>{setState(current=>({...current,brands:current.brands.map(x=>x.id===id?b:x)}));close()};
- return <><Field label="Customer-facing name" value={b.displayName} onChangeText={v=>setB({...b,displayName:v})}/><Field label="Legal name" value={b.legalName} onChangeText={v=>setB({...b,legalName:v})}/><Field label="Email" value={b.email} onChangeText={v=>setB({...b,email:v})}/><Field label="Phone" value={b.phone} onChangeText={v=>setB({...b,phone:v})}/><Field label="Business mailing address" value={b.address||""} multiline onChangeText={v=>setB({...b,address:v})}/><Field label="Website" value={b.website} onChangeText={v=>setB({...b,website:v})}/><Field label="GST/HST registration" value={b.gstNumber} onChangeText={v=>setB({...b,gstNumber:v})}/><Field label="PST registration" value={b.pstNumber} onChangeText={v=>setB({...b,pstNumber:v})}/><Field label="Default warranty / message" value={b.defaultMessage||""} multiline onChangeText={v=>setB({...b,defaultMessage:v})}/><Field label="Payment terms" multiline value={b.defaultPaymentTerms} onChangeText={v=>setB({...b,defaultPaymentTerms:v})}/><Field label="Payment instructions" multiline value={b.defaultPaymentInstructions} onChangeText={v=>setB({...b,defaultPaymentInstructions:v})}/><Button title={b.logoUri?"Change exact logo":"Choose exact logo file"} kind="soft" onPress={pickLogo}/><View style={{height:10}}/><Button title="Save business profile" onPress={save}/></>;
+ return <><Field label="Customer-facing name" value={b.displayName} onChangeText={v=>setB({...b,displayName:v})}/><Field label="Legal name" value={b.legalName} onChangeText={v=>setB({...b,legalName:v})}/><Field label="Email" value={b.email} onChangeText={v=>setB({...b,email:v})}/><Field label="Phone" value={b.phone} onChangeText={v=>setB({...b,phone:v})}/><Field label="Business mailing address" value={b.address||""} multiline onChangeText={v=>setB({...b,address:v})}/><Field label="Website" value={b.website} onChangeText={v=>setB({...b,website:v})}/><Field label="GST/HST registration" value={b.gstNumber} onChangeText={v=>setB({...b,gstNumber:v})}/><Field label="PST registration" value={b.pstNumber} onChangeText={v=>setB({...b,pstNumber:v})}/><Field label="Default invoice footer" value={b.defaultFooter??"Thank you for your business. For questions or payment arrangements, please contact John Forsyth using the contact details above."} multiline onChangeText={v=>setB({...b,defaultFooter:v})}/><Field label="Default warranty / message" value={b.defaultMessage||""} multiline onChangeText={v=>setB({...b,defaultMessage:v})}/><Field label="Payment terms" multiline value={b.defaultPaymentTerms} onChangeText={v=>setB({...b,defaultPaymentTerms:v})}/><Field label="Payment instructions" multiline value={b.defaultPaymentInstructions} onChangeText={v=>setB({...b,defaultPaymentInstructions:v})}/><Button title={b.logoUri?"Change exact logo":"Choose exact logo file"} kind="soft" onPress={pickLogo}/><View style={{height:10}}/><Button title="Save business profile" onPress={save}/></>;
 }
 
 const styles=StyleSheet.create({
@@ -523,4 +531,5 @@ const styles=StyleSheet.create({
  pickCard:{backgroundColor:"#fff",borderWidth:1,borderColor:C.line,borderRadius:14,padding:13,marginBottom:9,flexDirection:"row",alignItems:"center",gap:12},pickLogo:{width:58,height:58,borderRadius:10,backgroundColor:"#fff"},
  wrap:{flexDirection:"row",flexWrap:"wrap",marginBottom:7},two:{flexDirection:"row",gap:10}
 });
+
 
