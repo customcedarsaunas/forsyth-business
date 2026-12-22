@@ -1,3 +1,4 @@
+import {formatDateInput} from "../lib/invoiceWorkflow";
 import React,{useState} from "react";
 import {View,Text,TouchableOpacity,TextInput,StyleSheet,Keyboard} from "react-native";
 
@@ -12,11 +13,17 @@ export function Button({title,onPress,kind="dark",small=false,disabled=false}){
 export function Field({label,...p}){
  const [unitPicker,setUnitPicker]=useState(false);
  const isUnit=label==="Unit";
+ const isDate=label.includes("YYYY-MM-DD");
+ const [calendar,setCalendar]=useState(false),[month,setMonth]=useState(()=>new Date());
+ const year=month.getFullYear(),m=month.getMonth(),days=new Date(year,m+1,0).getDate(),offset=new Date(year,m,1).getDay();
+ const dayValue=d=>[year,String(m+1).padStart(2,"0"),String(d).padStart(2,"0")].join("-");
+
  return <View style={{marginBottom:12}}>
   <Text style={s.label}>{label}</Text>
   {isUnit?<><TouchableOpacity accessibilityRole="button" accessibilityLabel="Unit" onPress={()=>{Keyboard.dismiss();setUnitPicker(!unitPicker)}} style={[s.input,s.unitButton]}><Text style={s.unitText}>{p.value||"Choose unit"}</Text><Text style={s.chevron}>⌄</Text></TouchableOpacity>
    {unitPicker&&<View style={{marginTop:8}}>{["ea","hours","days","km","sq ft","lin ft","job"].map(x=><TouchableOpacity accessibilityRole="button" key={x} onPress={()=>{p.onChangeText?.(x);setUnitPicker(false)}} style={s.pickerOption}><Text style={s.unitText}>{x}</Text>{p.value===x&&<Text style={s.check}>✓</Text>}</TouchableOpacity>)}<TextInput accessibilityLabel="Custom unit" value={p.value} onChangeText={p.onChangeText} style={s.input} placeholder="Custom unit"/><Button title="Done" small kind="soft" onPress={()=>setUnitPicker(false)}/></View>}</>:
-   <TextInput accessibilityLabel={label} placeholderTextColor="#727D83" returnKeyType={p.multiline?"default":"done"} blurOnSubmit={!p.multiline} onSubmitEditing={!p.multiline?Keyboard.dismiss:undefined} {...p} style={[s.input,p.multiline&&{minHeight:88,textAlignVertical:"top"}]}/>}
+   <TextInput accessibilityLabel={label} placeholderTextColor="#727D83" returnKeyType={p.multiline?"default":"done"} blurOnSubmit={!p.multiline} onSubmitEditing={!p.multiline?Keyboard.dismiss:undefined} {...p} onChangeText={label.includes("YYYY-MM-DD")?v=>p.onChangeText?.(formatDateInput(v)):p.onChangeText} style={[s.input,p.multiline&&{minHeight:88,textAlignVertical:"top"}]}/>}
+ {isDate&&<><Button title={calendar?"Close calendar":"▦ Choose date"} small kind="soft" onPress={()=>setCalendar(v=>!v)}/>{calendar&&<View style={{paddingVertical:8}}><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Button title="‹" small kind="soft" onPress={()=>setMonth(new Date(year,m-1,1))}/><Text style={s.label}>{month.toLocaleDateString("en-CA",{month:"long",year:"numeric"})}</Text><Button title="›" small kind="soft" onPress={()=>setMonth(new Date(year,m+1,1))}/></View><View style={{flexDirection:"row",flexWrap:"wrap"}}>{["S","M","T","W","T","F","S"].map((d,i)=><Text key={"h"+i} style={{width:"14.285%",textAlign:"center",padding:4,color:C.muted}}>{d}</Text>)}{Array.from({length:offset+days},(_,i)=>i<offset?<View key={i} style={{width:"14.285%"}}/>:<TouchableOpacity key={i} accessibilityRole="button" accessibilityLabel={dayValue(i-offset+1)} style={{width:"14.285%",minHeight:40,justifyContent:"center",alignItems:"center",backgroundColor:p.value===dayValue(i-offset+1)?C.soft:"transparent"}} onPress={()=>{p.onChangeText?.(dayValue(i-offset+1));setCalendar(false)}}><Text>{i-offset+1}</Text></TouchableOpacity>)}</View></View>}</>}
  </View>;
 }
 export function Chip({text,active,onPress}){return <TouchableOpacity accessibilityRole="button" accessibilityState={{selected:!!active}} onPress={()=>{Keyboard.dismiss();onPress?.()}} style={[s.chip,active&&s.chipOn]}><Text style={[s.chipText,active&&s.chipTextOn]}>{text}</Text></TouchableOpacity>}
@@ -38,3 +45,4 @@ export const s=StyleSheet.create({
  pill:{backgroundColor:C.soft,borderRadius:6,paddingHorizontal:8,paddingVertical:4},pillText:{fontSize:11,fontWeight:"700",color:C.ink},
  pickerOption:{minHeight:44,borderBottomWidth:1,borderBottomColor:C.line,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:5},check:{fontSize:18,fontWeight:"800",color:C.green}
 });
+
