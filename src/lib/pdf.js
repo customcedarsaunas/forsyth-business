@@ -46,17 +46,21 @@ async function preparePrintable(state,doc){
  const photos=await Promise.all((doc.photos||[]).map(photoData));return {state:prepared,doc:{...doc,photos}};
 }
 async function printHtml(state,doc){const prepared=await preparePrintable(state,doc);return documentHtml(prepared.state,prepared.doc)}
-export async function shareDocument(state, doc){
-  if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}
-  const {uri}=await Print.printToFileAsync({html:await printHtml(state,doc)});
-  if(!await Sharing.isAvailableAsync())throw new Error("PDF sharing is unavailable on this device.");
-  const job=state.jobs.find(j=>j.id===doc.jobId),brand=state.brands.find(b=>b.id===doc.brandId);
-  const folder=new Directory(Paths.cache,"invoice-"+Date.now());folder.create();
-  const named=new File(folder,documentFilename(doc,job,brand));new File(uri).copy(named);
-  await Sharing.shareAsync(named.uri,{mimeType:"application/pdf",dialogTitle:`Share ${doc.number}`});
-  return named.uri;
+export async function namedDocumentFile(state,doc){
+ if(Platform.OS==="web")throw Error("Use PDF / Share on the web.");
+ const {uri}=await Print.printToFileAsync({html:await printHtml(state,doc)});
+ const job=state.jobs.find(j=>j.id===doc.jobId),brand=state.brands.find(b=>b.id===doc.brandId);
+ const folder=new Directory(Paths.cache,"invoice-"+Date.now());folder.create();
+ const named=new File(folder,documentFilename(doc,job,brand));new File(uri).copy(named);
+ return named;
 }
-
+export async function shareDocument(state,doc){
+ if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}
+ const named=await namedDocumentFile(state,doc);
+ if(!await Sharing.isAvailableAsync())throw new Error("PDF sharing is unavailable on this device.");
+ await Sharing.shareAsync(named.uri,{mimeType:"application/pdf",dialogTitle:`Share ${doc.number}`});
+ return named.uri;
+}
 export async function printDocument(state,doc){if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}await Print.printAsync({html:await printHtml(state,doc)});}
 
 
