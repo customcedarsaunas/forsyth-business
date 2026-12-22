@@ -20,7 +20,7 @@ export function copyDocument(state,id,newId,date,convert=false){
  if(state.documents.some(d=>d.id===newId))return state;
  const type=convert?'invoice':original.type;
  const doc={...JSON.parse(JSON.stringify(original)),id:newId,type,number:nextDocumentNumber(state,type),date,status:'draft',payments:[],archived:false};
- for(const key of ['convertedTo','prototypeId','assistantDraftId','assistantAccountId','assistantRequestId','sentAt','paidAt','sourceEstimateId'])delete doc[key];
+ for(const key of ['convertedTo','prototypeId','assistantDraftId','assistantAccountId','assistantRequestId','sentAt','delivery','paidAt','sourceEstimateId'])delete doc[key];
  if(convert){doc.dueDate='';doc.sourceEstimateId=original.id;}
  return {...state,documents:[...state.documents.map(d=>convert&&d.id===id?{...d,convertedTo:doc.number,status:'converted'}:d),doc]};
 }
