@@ -67,7 +67,7 @@ export async function renderBrowserPdf(state,doc){
   ensure(h+8);ctx.drawImage(img,M,y,w,h);y+=h+8;
  };
  start();await image(brand.logoUri,116,72);
- paragraph(brand.displayName,{size:17,bold:true});paragraph([brand.email,brand.phone,brand.website].filter(Boolean).join(' · '),{size:10});
+ paragraph(brand.displayName,{size:17,bold:true});if(brand.address)paragraph(brand.address,{size:10});paragraph([brand.email,brand.phone,brand.website].filter(Boolean).join(' · '),{size:10});
  if(brand.gstNumber||brand.pstNumber)paragraph([brand.gstNumber?'GST/HST: '+brand.gstNumber:'',brand.pstNumber?'PST: '+brand.pstNumber:''].filter(Boolean).join(' · '),{size:10});
  y+=6;paragraph(type,{size:24,bold:true});paragraph(doc.number+' · '+doc.date,{bold:true});if(doc.dueDate)paragraph(payment.dueDateLabel+': '+doc.dueDate);y+=8;
  paragraph('Bill to',{bold:true});for(const v of [customer?.name,customer?.email,customer?.phone,customer?.address])paragraph(v);
