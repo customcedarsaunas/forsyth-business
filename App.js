@@ -1,7 +1,7 @@
 import {formatDateInput,applyMaterialMarkup,monthlyPlan,monthlyAmounts,documentShareTitle} from "./src/lib/invoiceWorkflow";
 import {AppAlert as Alert} from "./src/lib/alerts";
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {SafeAreaView,KeyboardAvoidingView,Keyboard,Platform,View,Image,Text,ScrollView,TouchableOpacity,Modal,StyleSheet,StatusBar,Linking} from "react-native";
+import {SafeAreaView,KeyboardAvoidingView,Keyboard,Platform,PanResponder,useWindowDimensions,View,Image,Text,ScrollView,TouchableOpacity,Modal,StyleSheet,StatusBar,Linking} from "react-native";
 import {DraftSync} from "./src/components/DraftSync";
 import {ConnectedSupplierInbox} from "./src/components/SupplierInbox";
 import {EXPENSE_CATEGORIES,suggestCategory,emailSourceUrl} from "./src/lib/supplierExpenses";
@@ -14,6 +14,7 @@ import * as ImagePicker from "expo-image-picker";
 import {loadState,saveState,preserveRecoveryCopy} from "./src/lib/store";
 import {money,nextDocumentNumber,documentTotals,jobSummary,yearSummary,round2} from "./src/lib/calc";
 import {keepPhoto} from "./src/lib/photos";
+import {WebView} from "react-native-webview";
 import * as MailComposer from "expo-mail-composer";
 import * as SMS from "expo-sms";
 import {shareDocument,printDocument,namedDocumentFile} from "./src/lib/pdf";
@@ -36,6 +37,8 @@ export default function App(){
  const previousTabs=useRef([]);
  const setTab=next=>{if(next!==tab){previousTabs.current.push(tab);updateTab(next)}};
  const goBack=()=>updateTab(previousTabs.current.pop()||"Home");
+ const backAction=useRef(goBack);backAction.current=goBack;
+ const swipe=useMemo(()=>PanResponder.create({onMoveShouldSetPanResponder:(_,g)=>Platform.OS==="ios"&&g.x0<26&&g.dx>22&&Math.abs(g.dy)<g.dx/2,onPanResponderRelease:(_,g)=>{if(g.dx>65)backAction.current()}}),[]);
  const invoiceLinks=useInvoiceLinks(state?.activeBrandId);
  const cloudPending=useRef(null),cloudRunning=useRef(false),cloudEnabled=useRef(null);
  cloudEnabled.current=state?.cloudBackupUserId||null;
@@ -59,7 +62,7 @@ export default function App(){
   if(loadError)return <SafeAreaView style={styles.center}><Text style={{padding:20,textAlign:"center"}}>Saved business records could not be opened. They have not been replaced. {loadError}</Text><Button title="Try again" onPress={load}/></SafeAreaView>;
   if(!state) return <SafeAreaView style={styles.center}><Text>Loading Forsyth Business…</Text></SafeAreaView>;
   const brand=state.brands.find(b=>b.id===state.activeBrandId)||state.brands[0];
-  return <SafeAreaView style={styles.safe}>
+  return <SafeAreaView style={styles.safe} {...swipe.panHandlers}>
     <StatusBar barStyle="dark-content"/>
     <DraftSync state={state} setState={setState} visible={!chooseCompany&&tab==="More"}/>
     {chooseCompany?<View style={styles.startPage}>
@@ -177,6 +180,7 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
  const processing=useRef(false), latest=useRef(state);latest.current=state;
  useEffect(()=>{processing.current=false},[d.payments]);
  const duplicate=()=>{const id=String(Date.now());setState(current=>copyDocument(current,d.id,id,today()));setModal({kind:"doc",id,type:d.type})};
+ const copyToEstimate=()=>{const id=String(Date.now());setState(current=>{const copied=copyDocument(current,d.id,id,today());return {...copied,documents:copied.documents.map(x=>x.id===id?{...x,type:"estimate",number:nextDocumentNumber(current,"estimate"),dueDate:"",lateFeeEnabled:false}:x)}});setModal({kind:"doc",id,type:"estimate"})};
  const archive=()=>{setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id?{...x,archived:!x.archived}:x)}));close()};
  const recordPayment=(raw=paymentAmount)=>{
   if(processing.current)return;
@@ -212,6 +216,7 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks}){
   {d.type==="invoice"&&!!d.payments?.length&&<><H2>Payment history</H2>{d.payments.map((p,index)=><Row key={p.id||index} label={displayDate(p.date)||"Date not recorded"} value={money(p.amount)}/>)}</>}
   {d.type==="invoice"&&<InvoiceLinkPanel state={state} doc={d} links={invoiceLinks}/>}
   <View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/>{d.status==="draft"&&<Button title="Mark sent manually" small onPress={markSent}/>}
+   {d.type==="invoice"&&d.status!=="draft"&&<Button title="Copy to estimate" small kind="soft" onPress={copyToEstimate}/>}
    {d.type==="estimate"&&d.status==="sent"&&<Button title="Accept" small onPress={accept}/>}
    {d.type==="estimate"&&d.status==="accepted"&&!d.convertedTo&&<Button title="Make invoice" small onPress={invoiceFromEstimate}/>}</View>
  </Card>
@@ -458,19 +463,21 @@ function SendDocument({state,setState,d,close}){
 }
 function DocumentHistory({d,links,close}){
  const history=d.sendHistory||[],rows=links.rows.filter(l=>l.document_id===d.id);
- return <><H2>Send history</H2>{history.length?history.map((event,i)=><Card key={i}><Text>{event.channel==="email"?"Email":"Text"} · {new Date(event.sentAt).toLocaleString()}</Text><Small>{event.recipients.join(", ")}</Small>{!!event.requestedSender&&<Small>Requested sender: {event.requestedSender} (actual From not verified)</Small>}</Card>):<Small>No confirmed native sends recorded.</Small>}<H2>Link tracking</H2>{rows.length?rows.map((link,i)=><Small key={i}>{openedDateTime(link)||"No confirmed view"}</Small>):<Small>PDF attachments do not report when opened. Link tracking is separate.</Small>}<Button title="Back to document" kind="soft" onPress={close}/></>;
+ return <><H2>Send history</H2>{history.length?history.map((event,i)=><Card key={i}><Text>{event.channel==="email"?"Email":"Text"} · {new Date(event.sentAt).toLocaleString()}</Text><Small>Prepared recipients: {event.recipients.join(", ")}</Small>{!!event.requestedSender&&<Small>Requested sender: {event.requestedSender} (actual From not verified)</Small>}</Card>):<Small>No confirmed native sends recorded.</Small>}<H2>Link tracking</H2>{rows.length?rows.map((link,i)=><Small key={i}>{openedDateTime(link)||"No confirmed view"}</Small>):<Small>PDF attachments do not report when opened. Link tracking is separate.</Small>}<Button title="Back to document" kind="soft" onPress={close}/></>;
 }
 
 function DraftPreview({state,draft,close,saved=false}){
  const brand=customerFacingBrand(state.brands.find(b=>b.id===draft.brandId)),t=documentTotals(draft,state.settings);
  const job=state.jobs.find(j=>j.id===draft.jobId),customer=draft.billTo||state.customers.find(c=>c.id===job?.customerId)||{};
  const payment=paymentPresentation(draft,t,brand);
- const [busy,setBusy]=useState(false);
+ const [busy,setBusy]=useState(false),[pdfUri,setPdfUri]=useState(""),[pdfError,setPdfError]=useState("");
+ const {height}=useWindowDimensions();
+ useEffect(()=>{if(Platform.OS!=="ios")return;let active=true;namedDocumentFile(state,draft).then(file=>{if(active)setPdfUri(file.uri)}).catch(error=>{if(active)setPdfError(String(error.message||error))});return()=>{active=false}},[]);
  const perform=async action=>{setBusy(true);try{await action(state,draft)}catch(error){Alert.alert("PDF",String(error.message||error))}finally{setBusy(false)}};
  return <>
   <Button title={saved?"Back to document":"Back to editor"} kind="soft" onPress={close}/>{!saved&&<Button title="Print preview" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/>}
   {saved&&<View style={[styles.two,{marginTop:10}]}><View style={{flex:1}}><Button title="PDF / Share" disabled={busy} onPress={()=>perform(shareDocument)}/></View><View style={{flex:1}}><Button title="Print preview" kind="soft" disabled={busy} onPress={()=>perform(printDocument)}/></View></View>}
-  <Card style={{marginTop:14,padding:18}}>
+  {Platform.OS==="ios"?<View style={{height:Math.max(360,height-230),marginTop:12,backgroundColor:"#fff"}}>{pdfError?<Small>Could not display PDF: {pdfError}. Use Print preview.</Small>:pdfUri?<WebView source={{uri:pdfUri}} allowingReadAccessToURL={pdfUri} originWhitelist={["file://*","about:blank"]} onShouldStartLoadWithRequest={r=>r.url===pdfUri||r.url==="about:blank"} onError={()=>setPdfError("PDF viewer unavailable")} style={{flex:1}}/>:<Small>Preparing printable PDF…</Small>}</View>:<Card style={{marginTop:14,padding:18}}>
    <Image source={brandLogo(brand)} style={styles.previewLogo} resizeMode="contain"/>
    <Text style={styles.cardTitle}>{brand.displayName}</Text>
    {[brand.address,brand.email,brand.phone,brand.website,brand.gstNumber?"GST/HST: "+brand.gstNumber:"",brand.pstNumber?"PST: "+brand.pstNumber:""].filter(Boolean).map((line,index)=><Small key={index}>{line}</Small>)}
@@ -487,7 +494,7 @@ function DraftPreview({state,draft,close,saved=false}){
    {!!payment.terms&&<Small style={{marginTop:10}}>{payment.terms}</Small>}
    {!!payment.instructions&&<><H2>Payment instructions</H2><Small>{payment.instructions}</Small></>}{!!draft.footer&&<Small style={{marginTop:15}}>{draft.footer}</Small>}
    {(draft.photos||[]).map((uri,index)=><Image key={index} source={{uri}} style={{width:"100%",height:180,marginTop:12}} resizeMode="contain"/>)}
-  </Card>
+  </Card>}
  </>;
 }
 
