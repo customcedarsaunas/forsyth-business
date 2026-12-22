@@ -31,6 +31,7 @@ export function depositAmount(doc,total){
 // One shared schedule for the app preview, native PDF and web PDF.
 // Legacy deposit metadata may duplicate the first payment. Never double count it.
 export function paymentPresentation(doc,t,brand={}){
+ if(doc.monthlyPayment){const {amount,firstDate}=doc.monthlyPayment;try{const totalCents=Math.round(t.total*100),monthlyCents=Math.round(amount*100),count=Math.ceil(totalCents/monthlyCents);if(!Number.isInteger(count)||count<1||count>360)throw Error("Invalid monthly plan");const [year,month,day]=firstDate.split("-").map(Number);const rows=Array.from({length:count},(_,i)=>{const end=new Date(Date.UTC(year,month+i,0)).getUTCDate(),date=new Date(Date.UTC(year,month-1+i,Math.min(day,end))).toISOString().slice(0,10);return {label:(i===count-1?"Final payment":"Monthly payment "+(i+1))+" · "+date,amount:Math.min(monthlyCents,totalCents-i*monthlyCents)/100}});return {rows,terms:doc.paymentTerms||"",instructions:doc.paymentInstructions??brand.defaultPaymentInstructions??"",separateDeposit:0,multiple:rows.length>1,dueDateLabel:"Invoice due date"}}catch{}}
  const stages=paymentStages(doc,t.total),deposit=depositAmount(doc,t.total);
  const duplicateDeposit=deposit>0&&stages.length>1&&Math.abs(stages[0].amount-deposit)<.005;
  const multiple=stages.length>1;
@@ -57,3 +58,4 @@ export function paymentPresentation(doc,t,brand={}){
  const separateDeposit=multiple&&deposit>0&&!duplicateDeposit?deposit:0;
  return {rows,terms,instructions,separateDeposit,multiple:rows.length>1,dueDateLabel:rows.length>1?'Invoice due date':'Due date'};
 }
+
