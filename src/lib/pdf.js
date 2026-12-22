@@ -1,3 +1,5 @@
+import {File,Paths,Directory} from "expo-file-system";
+import {documentFilename} from "./invoiceWorkflow";
 import {Platform} from "react-native";
 import {browserPdfBase64,downloadBrowserPdf} from "./browserPdf";
 import {Asset} from "expo-asset";
@@ -33,6 +35,7 @@ export function documentHtml(state, doc){
   <div class="totals"><div><span>Subtotal</span><strong>${money(t.subtotal)}</strong></div><div><span>GST</span><span>${money(t.gst)}</span></div><div><span>PST</span><span>${money(t.pst)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>${doc.type==="invoice"?(t.paid>0||t.lateFee>0?`<div><span>Paid</span><span>${money(t.paid)}</span></div>${t.lateFee?`<div><span>Late fee</span><span>${money(t.lateFee)}</span></div>`:""}<div><span>Balance remaining</span><strong>${money(t.balance)}</strong></div>`:"")+(t.paid>0&&payment.multiple&&t.dueNow>0?`<div><span>Next payment remaining</span><strong>${money(t.dueNow)}</strong></div>`:""):""}</div>
   ${doc.taxExemptNumber?`<div class="box">Tax exemption reference: ${esc(doc.taxExemptNumber)}</div>`:""}${payment.rows.length||payment.terms||payment.instructions||payment.separateDeposit?`<div class="footer">${payment.rows.length?`<strong>Payment schedule</strong><div class="schedule">${payment.rows.map(row=>`<div><span>${esc(row.label)}</span><strong>${money(row.amount)}</strong></div>`).join("")}</div>`:""}${payment.separateDeposit?`<div>Separate deposit requested: ${money(payment.separateDeposit)}</div>`:""}${payment.terms?`<div>${esc(payment.terms)}</div>`:""}${payment.instructions?`<br><strong>Payment instructions</strong><br>${esc(payment.instructions)}`:""}</div>`:""}
   ${(doc.photos||[]).map(uri=>`<div style="page-break-inside:avoid;margin-top:20px"><img src="${esc(uri)}" style="max-width:100%;max-height:500px;object-fit:contain"/></div>`).join("")}
+  ${doc.footer?`<div class="footer">${esc(doc.footer)}</div>`:""}
   </body></html>`;
 }
 async function preparePrintable(state,doc){
@@ -47,8 +50,11 @@ export async function shareDocument(state, doc){
   if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}
   const {uri}=await Print.printToFileAsync({html:await printHtml(state,doc)});
   if(!await Sharing.isAvailableAsync())throw new Error("PDF sharing is unavailable on this device.");
-  await Sharing.shareAsync(uri,{mimeType:"application/pdf",dialogTitle:`Share ${doc.number}`});
-  return uri;
+  const job=state.jobs.find(j=>j.id===doc.jobId),brand=state.brands.find(b=>b.id===doc.brandId);
+  const folder=new Directory(Paths.cache,"invoice-"+Date.now());folder.create();
+  const named=new File(folder,documentFilename(doc,job,brand));new File(uri).copy(named);
+  await Sharing.shareAsync(named.uri,{mimeType:"application/pdf",dialogTitle:`Share ${doc.number}`});
+  return named.uri;
 }
 
 export async function printDocument(state,doc){if(Platform.OS==="web"){const p=await preparePrintable(state,doc);return downloadBrowserPdf(p.state,p.doc)}await Print.printAsync({html:await printHtml(state,doc)});}
@@ -61,3 +67,4 @@ export async function invoicePDFBase64(state,doc){
  if(result.base64.length>4*1024*1024)throw new Error("PDF exceeds the 3 MB limit. Reduce the size of attached photos.");
  return result.base64;
 }
+
