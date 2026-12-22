@@ -7,10 +7,10 @@ import {Small} from './ui';
 export function DraftSync({state,setState,visible=true}){
  const [batch,setBatch]=useState(null),[status,setStatus]=useState('Sign in under More to receive assistant drafts.');
  const owner=useRef(null),generation=useRef(0),inFlight=useRef(false),alive=useRef(true);
- const preview=useMemo(()=>state&&batch&&batch.owner===owner.current?mergeAssistantDraftsResult(state,batch.rows,batch.owner):null,[state,batch]);
+ const preview=useMemo(()=>state&&batch&&batch.owner===owner.current?mergeAssistantDraftsResult(state,batch.rows,batch.owner,batch.profiles):null,[state,batch]);
  useEffect(()=>{
   if(!batch||!preview||preview.state===state)return;
-  setState(current=>!current||!alive.current||owner.current!==batch.owner||generation.current!==batch.generation?current:mergeAssistantDraftsResult(current,batch.rows,batch.owner).state);
+  setState(current=>!current||!alive.current||owner.current!==batch.owner||generation.current!==batch.generation?current:mergeAssistantDraftsResult(current,batch.rows,batch.owner,batch.profiles).state);
  },[batch,preview,state,setState]);
  useEffect(()=>{
   alive.current=true;let timer;
@@ -27,7 +27,9 @@ export function DraftSync({state,setState,visible=true}){
     if(!rows||!isCurrent())return;
     const latest=await cloud.auth.getSession();
     if(!isCurrent()||latest.data.session?.user.id!==expected)return;
-    setBatch({owner:expected,generation:version,rows});setStatus('');
+    const {data:profiles,error:profileError}=await cloud.from('businesses').select('user_id,name,email,phone,address,tax_number').eq('user_id',expected);
+    if(!isCurrent())return;
+    setBatch({owner:expected,generation:version,rows,profiles:profileError?[]:profiles||[]});setStatus(profileError?'Business profile sync will retry.':'');
    }catch(error){if(isCurrent())setStatus('Draft sync paused: '+String(error.message||error));}
    finally{inFlight.current=false;if(alive.current&&owner.current&&generation.current!==version)schedule();}
   };
