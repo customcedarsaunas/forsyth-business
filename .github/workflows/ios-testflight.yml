@@ -58,3 +58,5 @@ jobs:
 # Release trigger: manual issued status correction for previously delivered invoices, 2026-12-23.
 
 # Build validation: native deletion sheet, line item footer, mileage description, add item styling.
+
+# Verify invoice list state updater crash regression, 2026-12-23.
