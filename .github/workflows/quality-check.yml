@@ -32,3 +32,5 @@ jobs:
           name: qa-screenshots
           path: dist-web/*.png
           if-no-files-found: ignore
+
+# Verify invoice list state updater crash regression, 2026-12-23.
