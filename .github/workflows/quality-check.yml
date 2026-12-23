@@ -1,0 +1,34 @@
+name: Forsyth QA - no TestFlight release
+on:
+  workflow_dispatch:
+  push:
+    branches: [release/testflight-draft-fixes-dec22]
+    paths: ['.github/workflows/quality-check.yml']
+jobs:
+  automated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Apply mobile form transformations used in TestFlight
+        run: node scripts/apply-mobile-form-upgrades.cjs
+      - name: Run complete unit and integration test suite
+        run: npm test
+      - name: Export web build for browser smoke test
+        run: npx expo export --platform web --output-dir dist-web
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run actual browser interaction smoke tests
+        run: npm run test:ui
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-screenshots
+          path: dist-web/*.png
+          if-no-files-found: ignore
