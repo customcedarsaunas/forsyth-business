@@ -19,7 +19,8 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByLabel('Description',{exact:true}).waitFor({timeout:8000}).catch(async error=>{console.error('Line editor not opened after Add item. Visible buttons:',await page.getByRole('button').allTextContents());await page.screenshot({path:'dist-web/qa-line-editor-failure.png',fullPage:true});throw error});
   await page.getByLabel('Description',{exact:true}).fill('Fence labour');
   await page.getByLabel('Quantity',{exact:true}).fill('2');
-  await page.getByLabel('Unit',{exact:true}).fill('hours');
+  await page.getByRole('button',{name:'Unit',exact:true}).click();
+  await page.getByRole('button',{name:'hours',exact:true}).click();
   await page.getByLabel('Price per unit',{exact:true}).fill('100');
   await page.getByText('50/50',{exact:true}).click();
   await page.getByRole('button',{name:'Preview Invoice',exact:true}).click();
