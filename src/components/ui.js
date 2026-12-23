@@ -17,12 +17,12 @@ export function KeyboardAwareScrollView({children,style,...props}){
   clearTimeout(timer.current);
   timer.current=setTimeout(()=>{
    if(Platform.OS==="web"){focused.current?.scrollIntoView?.({block:"nearest"});return}
-   if(!focused.current||!Keyboard.isVisible?.())return;
+   if(!focused.current)return;
    const target=findNodeHandle(focused.current);
-   if(target!=null)scroll.current?.scrollResponderScrollNativeHandleToKeyboard?.(target,24,true);
+   if(target!=null)scroll.current?.scrollResponderScrollNativeHandleToKeyboard?.(target,100,true);
   },100);
  };
- useEffect(()=>{const sub=Keyboard.addListener("keyboardDidShow",reveal);return ()=>{sub.remove();clearTimeout(timer.current)}},[]);
+ useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",reveal);const showing=Platform.OS==="ios"?Keyboard.addListener("keyboardWillShow",reveal):null;return ()=>{shown.remove();showing?.remove();clearTimeout(timer.current)}},[]);
  return <FocusedField.Provider value={node=>{focused.current=node;reveal()}}><ScrollView ref={scroll} style={[{flex:1},style]} automaticallyAdjustKeyboardInsets={Platform.OS==="ios"} keyboardShouldPersistTaps="handled" {...props}>{children}</ScrollView></FocusedField.Provider>;
 }
 export function Field({label,hideLabel=false,...p}){
