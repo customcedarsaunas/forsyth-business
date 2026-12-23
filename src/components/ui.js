@@ -17,10 +17,11 @@ export function Card({children,style}){return <View style={[s.card,style]}>{chil
 export function Button({title,onPress,kind="dark",small=false,disabled=false}){
  const [preview,setPreview]=useState(false);
  const isDraftSave=title==="Save draft"||title==="Save changes";
+ const isAction=kind==="soft"&&/^(Add (line|item)|Record payment|Preview)$/i.test(title);
  return <>
   {isDraftSave&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Preview Estimate" onPress={()=>{Keyboard.dismiss();setPreview(true)}} style={[s.btn,s.softBtn,{marginBottom:10}]}><Text style={[s.btnText,s.softText]}>Preview Estimate</Text></TouchableOpacity>}
-  <TouchableOpacity accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={()=>{Keyboard.dismiss();onPress?.()}} style={[s.btn,kind==="soft"&&s.softBtn,kind==="danger"&&s.dangerBtn,small&&s.smallBtn,disabled&&{opacity:.4}]}>
-   <Text style={[s.btnText,kind==="soft"&&s.softText]}>{title}</Text>
+  <TouchableOpacity accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={()=>{Keyboard.dismiss();onPress?.()}} style={[s.btn,kind==="soft"&&s.softBtn,isAction&&s.actionBtn,kind==="danger"&&s.dangerBtn,small&&s.smallBtn,disabled&&{opacity:.4}]}>
+   <Text style={[s.btnText,kind==="soft"&&s.softText,isAction&&s.actionText]}>{title}</Text>
   </TouchableOpacity>
   {isDraftSave&&<Modal visible={preview} animationType="slide" onRequestClose={()=>setPreview(false)}>
    <View style={s.previewPage}>
@@ -79,7 +80,7 @@ export const s=StyleSheet.create({
  small:{fontSize:13,color:C.muted,lineHeight:18},
  card:{backgroundColor:C.card,borderWidth:1,borderColor:C.line,borderRadius:15,padding:15,marginBottom:10},
  btn:{backgroundColor:"#315ce8",borderRadius:12,paddingHorizontal:14,paddingVertical:12,alignItems:"center",justifyContent:"center"},
- softBtn:{backgroundColor:C.soft},dangerBtn:{backgroundColor:C.red},smallBtn:{paddingVertical:8,paddingHorizontal:11},
+ softBtn:{backgroundColor:C.soft},actionBtn:{backgroundColor:"#E9EFFF",borderWidth:1,borderColor:"#C9D7FF"},actionText:{color:"#315CE8"},dangerBtn:{backgroundColor:C.red},smallBtn:{paddingVertical:8,paddingHorizontal:11},
  btnText:{color:"#fff",fontWeight:"900"},softText:{color:C.ink},
  label:{fontSize:12,fontWeight:"800",color:"#59616B",marginBottom:5},
  input:{backgroundColor:"#fff",borderWidth:1,borderColor:"#DCE1E5",borderRadius:11,paddingHorizontal:12,paddingVertical:11,fontSize:16,color:C.ink},
