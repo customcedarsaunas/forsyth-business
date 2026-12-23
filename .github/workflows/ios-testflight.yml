@@ -62,3 +62,5 @@ jobs:
 # Verify invoice list state updater crash regression, 2026-12-23.
 
 # Client selection UX and optional job name release validation.
+
+# Open drafts directly in editor.
