@@ -54,3 +54,5 @@ jobs:
 # Release trigger: long-press invoice actions and simplified activity, 2026-12-23.
 
 # Release trigger: keyboard visibility and invoice deletion safety, 2026-12-23.
+
+# Release trigger: manual issued status correction for previously delivered invoices, 2026-12-23.
