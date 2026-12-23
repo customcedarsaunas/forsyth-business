@@ -38,3 +38,5 @@ jobs:
 # Verify dashboard invoice issue-status correction.
 
 # Re-run browser QA with updated client editor navigation.
+
+# Reliability-first QA rerun: line-item navigation smoke test.
