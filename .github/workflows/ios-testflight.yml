@@ -66,3 +66,5 @@ jobs:
 # Open drafts directly in editor.
 
 # Invoice-wide tax editor with exemptions retained.
+
+# Verify dashboard invoice issue-status correction.
