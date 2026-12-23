@@ -116,6 +116,7 @@ function Clients({state,setModal}){
 
 function DocumentCard({d,state,setState,setModal}){
  const [paymentAmount,setPaymentAmount]=useState("");
+ const [moreActions,setMoreActions]=useState(false);
  const duplicate=()=>{const prefix=d.type==="invoice"?state.settings.invoicePrefix:state.settings.estimatePrefix;const n=state.documents.filter(x=>x.type===d.type).length+1;const copy={...JSON.parse(JSON.stringify(d)),id:String(Date.now()),number:nextDocumentNumber(state,d.type),date:today(),status:"draft",payments:[],archived:false};setState({...state,documents:[...state.documents,copy]})};
  const archive=()=>setState({...state,documents:state.documents.map(x=>x.id===d.id?{...x,archived:!x.archived}:x)});
  const recordPayment=()=>{const amount=Number(paymentAmount);const balance=documentTotals(d,state.settings).balance;if(!Number.isFinite(amount)||amount<=0||amount>balance)return Alert.alert("Check payment","Enter a positive payment no larger than the balance.");const payments=[...(d.payments||[]),{id:String(Date.now()),date:today(),amount}];const updated={...d,payments,status:amount>=balance?"paid":"partial"};setState({...state,documents:state.documents.map(x=>x.id===d.id?updated:x)});setPaymentAmount("")};
@@ -134,9 +135,10 @@ function DocumentCard({d,state,setState,setModal}){
   <Text style={styles.bigMoney}>{money(t.total)}</Text><Small>Subtotal {money(t.subtotal)} · GST {money(t.gst)} · PST {money(t.pst)}</Small>
   {d.type==="invoice"&&<Small>Paid {money(t.paid)} · Balance {money(t.balance)} · Due now {money(t.dueNow)}{t.lateFee>0?` · Late fee ${money(t.lateFee)}`:""}</Small>}
   {d.type==="invoice"&&t.balance>0&&<><Field label="Payment received" value={paymentAmount} onChangeText={setPaymentAmount} keyboardType="decimal-pad"/><Button title="Record payment" kind="soft" onPress={recordPayment}/></>}
-  <View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={archive}/><Button title="Edit" kind="soft" small onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/><Button title="Preview" kind="soft" small onPress={()=>previewDocument(state,d).catch(e=>Alert.alert("Preview",String(e.message||e)))}/><Button title="PDF / Share" kind="soft" small onPress={doShare}/>{d.status==="draft"&&<Button title="Mark sent" small onPress={markSent}/>}
-   {d.type==="estimate"&&d.status==="sent"&&<Button title="Accept" small onPress={accept}/>}
-   {d.type==="estimate"&&d.status==="accepted"&&!d.convertedTo&&<Button title="Make invoice" small onPress={invoiceFromEstimate}/>}</View>
+  <View style={styles.inlineButtons}><Button title="Edit" kind="soft" small onPress={()=>setModal({kind:"doc",type:d.type,id:d.id})}/><Button title="Preview" kind="soft" small onPress={()=>previewDocument(state,d).catch(e=>Alert.alert("Preview",String(e.message||e)))}/><Button title="Send / Share" small onPress={doShare}/><Button title={moreActions?"Less":"••• More"} kind="soft" small onPress={()=>setMoreActions(v=>!v)}/></View>
+  {moreActions&&<View style={styles.inlineButtons}><Button title="Duplicate" kind="soft" small onPress={duplicate}/><Button title={d.archived?"Restore":"Archive"} kind="soft" small onPress={()=>Alert.alert(d.archived?"Restore document?":"Archive document?",d.number,[{text:"Cancel",style:"cancel"},{text:"Confirm",onPress:archive}])}/>{d.status==="draft"&&<Button title="Mark sent manually" kind="soft" small onPress={markSent}/>}
+   {d.type==="estimate"&&d.status==="sent"&&<Button title="Accept" kind="soft" small onPress={accept}/>}
+   {d.type==="estimate"&&d.status==="accepted"&&!d.convertedTo&&<Button title="Make invoice" kind="soft" small onPress={invoiceFromEstimate}/>}</View>}
  </Card>
 }
 const labelType=t=>({invoice:"Invoice",estimate:"Estimate",change_order:"Change Order"}[t]||t);
