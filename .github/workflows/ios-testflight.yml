@@ -60,3 +60,5 @@ jobs:
 # Build validation: native deletion sheet, line item footer, mileage description, add item styling.
 
 # Verify invoice list state updater crash regression, 2026-12-23.
+
+# Client selection UX and optional job name release validation.
