@@ -14,6 +14,8 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByLabel('Job name (optional)',{exact:true}).fill('Test fence');
   await page.getByLabel('Client',{exact:true}).fill('Test Client');
   await page.getByLabel('Primary email',{exact:true}).fill('test@example.invalid');
+  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByText('+ Add item',{exact:true}).click();
   await page.getByLabel('Description',{exact:true}).fill('Fence labour');
   await page.getByLabel('Quantity',{exact:true}).fill('2');
   await page.getByRole('button',{name:'Unit',exact:true}).click();
