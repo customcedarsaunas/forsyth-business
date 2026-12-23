@@ -64,3 +64,5 @@ jobs:
 # Client selection UX and optional job name release validation.
 
 # Open drafts directly in editor.
+
+# Invoice-wide tax editor with exemptions retained.
