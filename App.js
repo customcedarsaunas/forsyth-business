@@ -79,7 +79,7 @@ export default function App(){
         <View style={{flex:1}}><Text numberOfLines={1} style={styles.brandName}>{brand.displayName}</Text><Text style={styles.brandTag}>{brand.division}</Text></View><Text style={styles.chevron}>⌄</Text>
       </TouchableOpacity>
     </View>
-    {(tab==="Invoices"||tab==="Estimates")?<Sales key={tab+":"+brand.id} state={state} setModal={setModal} invoiceLinks={invoiceLinks} type={tab==="Invoices"?"invoice":"estimate"}/>:<ScrollView key={tab+":"+brand.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
+    {(tab==="Invoices"||tab==="Estimates")?<Sales key={tab+":"+brand.id} state={state} setState={setState} setModal={setModal} invoiceLinks={invoiceLinks} type={tab==="Invoices"?"invoice":"estimate"}/>:<ScrollView key={tab+":"+brand.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
       {tab==="Bookkeeping"&&<Bookkeeping state={state} setTab={setTab}/>}
       {tab==="Payments"&&<Payments state={state} setModal={setModal}/>}
       {tab==="Home"&&<Home state={state} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus}/>} 
@@ -134,7 +134,7 @@ const Mini=({l,v})=><View style={{flex:1}}><Small>{l}</Small><Text style={{fontW
 function RoundAction({action,label,onPress,floating=false}){
  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} activeOpacity={.8} onPress={()=>{Keyboard.dismiss();onPress()}} style={[styles.roundAction,floating&&styles.createFloating]}>{action==="add"?<View accessible={false} style={styles.plusIcon}><View style={styles.plusHorizontal}/><View style={styles.plusVertical}/></View>:<Text allowFontScaling={false} accessible={false} style={styles.sendIcon}>➤</Text>}</TouchableOpacity>;
 }
-function Sales({state,setModal,type,invoiceLinks}){
+function Sales({state,setState,setModal,type,invoiceLinks}){
  const [query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[searchOpen,setSearchOpen]=useState(false),[extraFilters,setExtraFilters]=useState(false);
  const docs=salesDocuments(state,type,filter,query),plural=type==="invoice"?"Invoices":"Estimates",groups=groupSalesByYear(docs,state.settings,filter,type);
  const latest=useMemo(()=>latestInvoiceLinks(invoiceLinks.rows),[invoiceLinks.rows]);
