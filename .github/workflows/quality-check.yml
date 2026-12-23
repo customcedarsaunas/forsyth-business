@@ -42,3 +42,5 @@ jobs:
 # Reliability-first QA rerun: line-item navigation smoke test.
 
 # QA browser diagnostics and current unit editor interaction.
+
+# Verify unit selector in automated invoice flow.
