@@ -241,6 +241,7 @@ function DocumentCard({d,state,setState,setModal,close,invoiceLinks,startPayment
 }
 function InvoiceLinkPanel({state,doc,links}){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ const [expanded,setExpanded]=useState(false);
  const rows=links.rows.filter(link=>link.document_id===doc.id);
  const run=async fn=>{setBusy(true);setMessage("");try{await fn()}catch(error){setMessage(String(error.message||error))}finally{setBusy(false)}};
  const create=()=>run(async()=>{
@@ -250,15 +251,16 @@ function InvoiceLinkPanel({state,doc,links}){
   if(Platform.OS!=="web")await shareInvoiceLink(doc,link);
  });
  return <View style={{marginTop:14,paddingTop:12,borderTopWidth:1,borderTopColor:C.line}}>
-  <H2>Invoice link tracking</H2>
-  {links.status==="signed-out"?<Small>Sign in to your cloud account under More to create and track invoice links.</Small>:<>
+  <Button title={expanded?"Hide delivery & activity":"Delivery & activity"} kind="soft" small onPress={()=>setExpanded(v=>!v)}/>
+  {expanded&&<H2>Invoice link tracking</H2>}
+  {expanded&&(links.status==="signed-out"?<Small>Sign in to your cloud account under More to create and track invoice links.</Small>:<>
    {links.status==="checking"&&<Small>Checking link status…</Small>}
    {links.status==="unavailable"&&<Small>Link status unavailable. Refresh when connected.</Small>}
    {rows.length===0&&links.status==="ready"&&<Small>No tracked link created yet.</Small>}
    {rows.map((link)=>{const status=linkState(link),active=!link.revoked_at&&Date.parse(link.expires_at)>Date.now();return <View key={link.id} style={{padding:12,backgroundColor:C.soft,borderRadius:10,marginVertical:6,gap:6}}><Text style={[styles.cardTitle,status?.tone==="good"&&styles.paidStatus]}>{status?.label}</Text>{link.first_opened_at&&<Small>First opened: {openedDateTime(link)}</Small>}<Small>Created {displayDate(link.created_at)} · Expires {displayDate(link.expires_at)}</Small>{active&&<>{Platform.OS==="web"&&<Text selectable style={{fontSize:12,color:C.muted}}>{LINK_URL+"?token="+link.id}</Text>}<Button title="Share existing link" disabled={busy} kind="soft" onPress={()=>run(async()=>{await shareInvoiceLink(doc,link);if(Platform.OS==="web")setMessage("Link is ready to share. If copied, paste it into Mail or Messages.")})}/><Button title="Revoke link" disabled={busy} kind="soft" onPress={()=>Alert.alert("Revoke this invoice link?","Anyone using this link will lose access.",[{text:"Cancel",style:"cancel"},{text:"Revoke",style:"destructive",onPress:()=>run(async()=>{await revokeInvoiceLink(links.owner,link.id);await links.refresh()})}])}/></>}</View>})}
    {doc.status!=="void"&&<><Small style={{marginVertical:8}}>Anyone with the link can open this PDF for 90 days. After editing, revoke the old link and create a new one. An automated preview can count as an access.</Small><Button title={busy?"Please wait…":Platform.OS==="web"?"Create tracked link":"Create link & share"} disabled={busy} onPress={create}/></>}
    <View style={{marginTop:8}}><Button title="Refresh link status" disabled={busy} kind="soft" onPress={()=>run(links.refresh)}/></View>
-  </>}
+  </>)}
   {message?<Small style={{marginTop:8}}>{message}</Small>:null}
  </View>
 }
