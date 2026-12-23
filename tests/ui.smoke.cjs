@@ -10,7 +10,8 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await selectBiz();
   await page.getByRole('button',{name:'New Invoice',exact:true}).waitFor();
   await page.getByRole('button',{name:'New Invoice',exact:true}).click();
-  await page.getByLabel('Job name',{exact:true}).fill('Test fence');
+  await page.getByRole('button',{name:'Client',exact:true}).click();
+  await page.getByLabel('Job name (optional)',{exact:true}).fill('Test fence');
   await page.getByLabel('Client',{exact:true}).fill('Test Client');
   await page.getByLabel('Primary email',{exact:true}).fill('test@example.invalid');
   await page.getByLabel('Description',{exact:true}).fill('Fence labour');
