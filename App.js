@@ -82,7 +82,7 @@ export default function App(){
     {(tab==="Invoices"||tab==="Estimates")?<Sales key={tab+":"+brand.id} state={state} setState={setState} setModal={setModal} invoiceLinks={invoiceLinks} type={tab==="Invoices"?"invoice":"estimate"}/>:<ScrollView key={tab+":"+brand.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
       {tab==="Bookkeeping"&&<Bookkeeping state={state} setTab={setTab}/>}
       {tab==="Payments"&&<Payments state={state} setModal={setModal}/>}
-      {tab==="Home"&&<Home state={state} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus}/>} 
+      {tab==="Home"&&<Home state={state} setState={setState} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus}/>} 
       {tab==="Clients"&&<Clients state={state} setModal={setModal}/>}
       {tab==="Jobs"&&<Jobs state={state} setModal={setModal}/>}
       {tab==="Expenses"&&<Expenses state={state} setState={setState} setModal={setModal}/>}
@@ -98,8 +98,10 @@ export default function App(){
   </SafeAreaView>
 }
 
-function Home({state,setModal,setTab}){
+function Home({state,setState,setModal,setTab}){
  const summary=businessOverview(state),actions=upcomingJobActions(scopedRecords(state));
+ const pendingIssued=state.documents.filter(d=>d.type==="invoice"&&d.status==="draft"&&!d.draftIncomplete&&d.brandId===state.activeBrandId);
+ const confirmIssued=(d)=>Alert.alert("Already delivered "+d.number+"?","Only confirm if this invoice has actually been sent to the customer. This does not send it or record a payment.",[{text:"Cancel",style:"cancel"},{text:"Mark issued",onPress:()=>setState(current=>({...current,documents:current.documents.map(x=>x.id===d.id&&x.status==="draft"?{...x,status:"sent",sentAt:new Date().toISOString(),issueConfirmedManually:true,paymentInstructions:paymentInstructionsForDocument(x,customerFacingBrand(current.brands.find(b=>b.id===x.brandId)))}:x)}))}]);
  return <>
   <H1>Overview</H1>
   <View style={styles.owedCard}><Text style={styles.owedLabel}>Outstanding issued invoices</Text><Text style={styles.owedAmount}>{money(summary.balance)}</Text><TouchableOpacity accessibilityRole="button" onPress={()=>setTab("Payments")}><Text style={styles.owedLink}>{summary.openCount} open {summary.openCount===1?"invoice":"invoices"} · View payments ›</Text></TouchableOpacity></View>
@@ -108,6 +110,7 @@ function Home({state,setModal,setTab}){
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="New Estimate" style={styles.secondaryHomeAction} onPress={()=>setModal({kind:"doc",type:"estimate"})}><Text style={styles.homeSecondaryText}>+ New estimate</Text></TouchableOpacity>
   </View>
   <Card><TouchableOpacity accessibilityRole="button" onPress={()=>setTab("Invoices")} style={{gap:5}}><Small>{summary.draftCount} {summary.draftCount===1?"draft invoice":"draft invoices"}</Small><Text style={styles.cardTitle}>{money(summary.draftTotal)} <Text style={{fontSize:12,color:C.muted}}>not issued ›</Text></Text></TouchableOpacity><View style={{height:10}}/><Row label="Recorded payments" value={money(summary.received)}/><Row label="Recorded expenses" value={money(summary.expenses)}/><Row label="Net recorded cash" value={money(summary.cash)} bold/></Card>
+  {pendingIssued.length>0&&<Card><H2>Already sent an invoice?</H2><Small>These invoices are still recorded as drafts. Confirm only those you have delivered; the outstanding total will update automatically.</Small>{pendingIssued.map(d=><TouchableOpacity key={d.id} accessibilityRole="button" accessibilityLabel={"Mark "+d.number+" issued"} style={styles.menuRow} onPress={()=>confirmIssued(d)}><View style={{flex:1}}><Text style={styles.menuText}>{d.number} · {d.billTo?.name||"Invoice"}</Text><Small>{money(documentTotals(d,state.settings).balance)} · Mark issued</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>}
   <H2>Next job actions</H2>
   <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Open job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobOverview",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs.</Small>}<TouchableOpacity accessibilityRole="button" style={styles.menuRow} onPress={()=>setTab("Jobs")}><Text style={styles.menuText}>All jobs</Text><Text style={styles.chevron}>›</Text></TouchableOpacity></Card>
   <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Clients","Clients"],["Bookkeeping","Bookkeeping"]].map(([label,destination])=><TouchableOpacity key={destination} accessibilityRole="button" onPress={()=>setTab(destination)} style={styles.menuRow}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>
