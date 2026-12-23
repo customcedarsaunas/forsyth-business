@@ -44,3 +44,5 @@ jobs:
 # QA browser diagnostics and current unit editor interaction.
 
 # Verify unit selector in automated invoice flow.
+
+# Regression check: nested line-item and payment-plan editors.
