@@ -50,3 +50,5 @@ jobs:
         run: eas build --platform ios --profile production --non-interactive --auto-submit
 
 # Release trigger: invoice delivery panel cleanup, 2026-12-23.
+
+# Release trigger: long-press invoice actions and simplified activity, 2026-12-23.
