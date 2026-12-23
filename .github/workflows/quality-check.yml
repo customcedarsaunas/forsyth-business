@@ -34,3 +34,5 @@ jobs:
           if-no-files-found: ignore
 
 # Verify invoice list state updater crash regression, 2026-12-23.
+
+# Verify dashboard invoice issue-status correction.
