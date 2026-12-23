@@ -36,3 +36,5 @@ jobs:
 # Verify invoice list state updater crash regression, 2026-12-23.
 
 # Verify dashboard invoice issue-status correction.
+
+# Re-run browser QA with updated client editor navigation.
