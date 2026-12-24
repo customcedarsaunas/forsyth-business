@@ -2,7 +2,7 @@ import {formatDateInput} from "../lib/invoiceWorkflow";
 import React,{createContext,useContext,useEffect,useRef,useState} from "react";
 import {View,Text,TouchableOpacity,TextInput,StyleSheet,Keyboard,ScrollView,Platform,findNodeHandle} from "react-native";
 
-export const C={ink:"#202833",accent:"#1B3454",muted:"#6D7888",line:"#E7EAF0",bg:"#FFFFFF",card:"#FFFFFF",soft:"#EDF1F6",green:"#29684C",amber:"#8C621B",red:"#A33D3D"};
+export const C={ink:"#202833",accent:"#1B3454",muted:"#6D7888",line:"#E7EAF0",bg:"#F4F5F7",card:"#FFFFFF",soft:"#EDF1F6",green:"#29684C",amber:"#8C621B",red:"#A33D3D"};
 export function H1({children}){return <Text style={s.h1}>{children}</Text>}
 export function H2({children}){return <Text style={s.h2}>{children}</Text>}
 export function Small({children,style}){return <Text style={[s.small,style]}>{children}</Text>}
@@ -58,15 +58,15 @@ export function Chip({text,active,onPress}){return <TouchableOpacity accessibili
 export function Row({label,value,bold=false}){return <View style={s.row}><Text style={[bold?s.bold:s.small,{flex:1}]}>{label}</Text><Text style={[bold?s.bold:s.rowVal,{flexShrink:0,textAlign:"right"}]}>{value}</Text></View>}
 export function Pill({text,tone="neutral"}){return <View style={[s.pill,tone==="good"&&{backgroundColor:"#E5F3EB"},tone==="warn"&&{backgroundColor:"#FFF1D9"}]}><Text style={s.pillText}>{text}</Text></View>}
 export const s=StyleSheet.create({
- h1:{fontSize:23,fontWeight:"600",color:C.ink,letterSpacing:-.6},
- h2:{fontSize:16,fontWeight:"600",color:C.ink,marginTop:12,marginBottom:7},
+ h1:{fontSize:24,fontWeight:"700",color:C.ink,letterSpacing:-.6},
+ h2:{fontSize:19,fontWeight:"700",color:C.ink,marginTop:10,marginBottom:10},
  small:{fontSize:12,color:C.muted,lineHeight:17},
- card:{backgroundColor:C.card,borderWidth:1,borderColor:C.line,borderRadius:9,padding:10,marginBottom:8},
- btn:{backgroundColor:C.accent,borderRadius:8,paddingHorizontal:12,paddingVertical:8,minHeight:44,alignItems:"center",justifyContent:"center"},
+ card:{backgroundColor:C.card,borderWidth:1,borderColor:"#E5E8ED",borderRadius:16,padding:16,marginBottom:12},
+ btn:{backgroundColor:C.accent,borderRadius:13,paddingHorizontal:16,paddingVertical:11,minHeight:48,alignItems:"center",justifyContent:"center"},
  softBtn:{backgroundColor:C.soft},dangerBtn:{backgroundColor:C.red},smallBtn:{paddingVertical:8,paddingHorizontal:11},
  btnText:{color:"#fff",fontWeight:"600",fontSize:14,textAlign:"center"},softText:{color:C.accent},
- label:{fontSize:12,fontWeight:"600",color:C.muted,marginBottom:4},
- input:{backgroundColor:"#fff",borderWidth:1,borderColor:"#CED3D5",borderRadius:7,paddingHorizontal:10,paddingVertical:7,minHeight:44,fontSize:15,color:C.ink},
+ label:{fontSize:14,fontWeight:"600",color:C.muted,marginBottom:7},
+ input:{backgroundColor:"#fff",borderWidth:1,borderColor:"#D8DDE5",borderRadius:11,paddingHorizontal:13,paddingVertical:11,minHeight:48,fontSize:16,color:C.ink},
  unitButton:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},unitText:{fontSize:16,color:C.ink},chevron:{fontSize:18,color:C.muted,fontWeight:"700"},
  chip:{paddingHorizontal:10,paddingVertical:7,minHeight:44,borderRadius:7,backgroundColor:C.soft,marginRight:7,marginBottom:7,justifyContent:"center"},chipOn:{backgroundColor:C.accent},chipText:{fontWeight:"600",fontSize:13,color:C.ink},chipTextOn:{color:"#fff"},
  row:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:12,paddingVertical:6,borderBottomWidth:1,borderBottomColor:"#EEF0F2"},rowVal:{fontSize:14,color:C.ink,fontWeight:"600"},bold:{fontSize:14,color:C.ink,fontWeight:"700"},
