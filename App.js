@@ -84,7 +84,7 @@ export default function App(){
       {tab==="Payments"&&<Payments state={state} setModal={setModal}/>}
       {tab==="Home"&&<Home state={state} setState={setState} setModal={setModal} setTab={setTab} cloudStatus={cloudStatus}/>} 
       {tab==="Clients"&&<Clients state={state} setModal={setModal}/>}
-      {tab==="Jobs"&&<Jobs state={state} setModal={setModal}/>}
+      {tab==="Jobs"&&<Jobs state={state} setState={setState} setModal={setModal}/>}
       {tab==="Expenses"&&<Expenses state={state} setState={setState} setModal={setModal}/>}
       {tab==="Mileage"&&<Mileage state={state} setState={setState} setModal={setModal}/>}
       {tab==="Tax"&&<Reports state={state}/>}
@@ -98,6 +98,15 @@ export default function App(){
   </SafeAreaView>
 }
 
+function jobLongPressActions(job,state,setState){
+ const linked=state.documents.some(d=>d.jobId===job.id)||state.expenses.some(e=>e.jobId===job.id)||state.mileage.some(m=>m.jobId===job.id);
+ const options=[
+  {text:"Cancel",style:"cancel"},
+  {text:job.archived?"Restore job":"Archive job",onPress:()=>setState(current=>({...current,jobs:current.jobs.map(j=>j.id===job.id?{...j,archived:!j.archived}:j)}))}
+ ];
+ if(!linked)options.push({text:"Delete job",style:"destructive",onPress:()=>Alert.alert("Delete "+job.name+"?","This permanently removes the job. This cannot be undone.",[{text:"Cancel",style:"cancel"},{text:"Delete",style:"destructive",onPress:()=>setState(current=>({...current,jobs:current.jobs.filter(j=>j.id!==job.id)}))}])});
+ Alert.alert(job.name,linked?"This job has linked business records. Archive it to preserve invoice, expense and mileage history.":"Choose an action for this job.",options);
+}
 function Home({state,setState,setModal,setTab}){
  const summary=businessOverview(state),actions=upcomingJobActions(scopedRecords(state));
  const pendingIssued=state.documents.filter(d=>d.type==="invoice"&&d.status==="draft"&&!d.draftIncomplete&&d.brandId===state.activeBrandId);
@@ -112,7 +121,7 @@ function Home({state,setState,setModal,setTab}){
   <Card><TouchableOpacity accessibilityRole="button" onPress={()=>setTab("Invoices")} style={{gap:5}}><Small>{summary.draftCount} {summary.draftCount===1?"draft invoice":"draft invoices"}</Small><Text style={styles.cardTitle}>{money(summary.draftTotal)} <Text style={{fontSize:12,color:C.muted}}>not issued ›</Text></Text></TouchableOpacity><View style={{height:10}}/><Row label="Recorded payments" value={money(summary.received)}/><Row label="Recorded expenses" value={money(summary.expenses)}/><Row label="Net recorded cash" value={money(summary.cash)} bold/></Card>
   {pendingIssued.length>0&&<Card><H2>Already sent an invoice?</H2><Small>These invoices are still recorded as drafts. Confirm only those you have delivered; the outstanding total will update automatically.</Small>{pendingIssued.map(d=><TouchableOpacity key={d.id} accessibilityRole="button" accessibilityLabel={"Mark "+d.number+" issued"} style={styles.menuRow} onPress={()=>confirmIssued(d)}><View style={{flex:1}}><Text style={styles.menuText}>{d.number} · {d.billTo?.name||"Invoice"}</Text><Small>{money(documentTotals(d,state.settings).balance)} · Mark issued</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>}
   <H2>Next job actions</H2>
-  <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Open job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobOverview",id:j.id})}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs.</Small>}<TouchableOpacity accessibilityRole="button" style={styles.menuRow} onPress={()=>setTab("Jobs")}><Text style={styles.menuText}>All jobs</Text><Text style={styles.chevron}>›</Text></TouchableOpacity></Card>
+  <Card style={{paddingVertical:4}}>{actions.length?actions.slice(0,5).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Open job "+j.name} style={styles.menuRow} onPress={()=>setModal({kind:"jobOverview",id:j.id})} onLongPress={()=>jobLongPressActions(j,state,setState)} delayLongPress={450}><View style={{flex:1,minWidth:0}}><Text style={styles.menuText}>{j.name}</Text><Small>{jobStageLabel(j.status)}</Small><Small>{j.nextAction||"Set next action"}{j.nextActionDate?" · "+displayDate(j.nextActionDate):""}</Small></View><Text style={styles.chevron}>›</Text></TouchableOpacity>):<Small style={{padding:12}}>No open jobs.</Small>}<TouchableOpacity accessibilityRole="button" style={styles.menuRow} onPress={()=>setTab("Jobs")}><Text style={styles.menuText}>All jobs</Text><Text style={styles.chevron}>›</Text></TouchableOpacity></Card>
   <Card style={{paddingVertical:4}}>{[["Expenses","Expenses"],["Clients","Clients"],["Bookkeeping","Bookkeeping"]].map(([label,destination])=><TouchableOpacity key={destination} accessibilityRole="button" onPress={()=>setTab(destination)} style={styles.menuRow}><Text style={styles.menuText}>{label}</Text><Text style={styles.chevron}>›</Text></TouchableOpacity>)}</Card>
  </>;
 }
@@ -120,9 +129,9 @@ function Home({state,setState,setModal,setTab}){
 function Metric({label,value}){return <Card style={styles.metric}><Small>{label}</Small><Text style={styles.metricVal}>{value}</Text></Card>}
 function Action({t,f}){return <TouchableOpacity onPress={f} style={styles.action}><Text style={styles.actionTxt}>{t}</Text></TouchableOpacity>}
 
-function Jobs({state,setModal}){
+function Jobs({state,setState,setModal}){
  return <><View style={styles.titleRow}><View><H1>Jobs</H1><Small>Each job keeps its sales, actual costs, payments, mileage and profit together.</Small></View><Button title="+ Job" small onPress={()=>setModal({kind:"job"})}/></View>
-  {state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><JobCard key={j.id} state={state} job={j} detailed setModal={setModal}/> )}</>;
+  {state.jobs.filter(j=>j.brandId===state.activeBrandId).map(j=><TouchableOpacity key={j.id} accessibilityRole="button" accessibilityLabel={"Open job "+j.name} onPress={()=>setModal({kind:"jobOverview",id:j.id})} onLongPress={()=>jobLongPressActions(j,state,setState)} delayLongPress={450}><JobCard state={state} job={j} detailed setModal={setModal}/>{j.archived&&<Small style={{marginBottom:12}}>Archived · long-press to restore</Small>}</TouchableOpacity>)}</>;
 }
 function JobCard({state,job,detailed,setModal}){
  const c=state.customers.find(x=>x.id===job.customerId),q=jobSummary(state,job.id);
