@@ -48,3 +48,5 @@ jobs:
 # Regression check: nested line-item and payment-plan editors.
 
 # Exercise line-item footer Done action in QA.
+
+# Re-run browser QA after delivery activity test correction.
