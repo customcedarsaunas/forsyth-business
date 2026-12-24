@@ -36,6 +36,7 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsyth-business-v2')||'{}').documents?.length===1);
   await page.getByRole('tab',{name:'Invoices',exact:true}).click();
   await page.getByRole('button',{name:/Invoice INV-0001 Test Client/}).click();
+  await page.getByRole('button',{name:'Delivery & activity',exact:true}).click();
   await page.getByText('Invoice link tracking',{exact:true}).waitFor();
   await page.getByText('Sign in to your cloud account under More to create and track invoice links.',{exact:true}).waitFor();
   const downloadPromise=page.waitForEvent('download',{timeout:20000});
