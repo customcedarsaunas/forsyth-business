@@ -22,7 +22,7 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByRole('button',{name:'Unit',exact:true}).click();
   await page.getByRole('button',{name:'hours',exact:true}).click();
   await page.getByLabel('Price per unit',{exact:true}).fill('100');
-  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByRole('button',{name:'Done editing line item',exact:true}).click();
   await page.getByRole('button',{name:'Payment plan & terms'}).click();
   await page.getByText('50/50',{exact:true}).click();
   await page.getByRole('button',{name:'Done',exact:true}).click();
