@@ -11,19 +11,31 @@ export function Button({title,onPress,kind="dark",small=false,disabled=false}){
  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={()=>{Keyboard.dismiss();onPress?.()}} style={[s.btn,kind==="soft"&&s.softBtn,kind==="danger"&&s.dangerBtn,small&&s.smallBtn,disabled&&{opacity:.4}]}><Text style={[s.btnText,kind==="soft"&&s.softText]}>{title}</Text></TouchableOpacity>;
 }
 const FocusedField=createContext(null);
-export function KeyboardAwareScrollView({children,style,...props}){
+export function KeyboardAwareScrollView({children,style,contentContainerStyle,...props}){
  const scroll=useRef(null),focused=useRef(null),timer=useRef(null);
+ const [keyboardHeight,setKeyboardHeight]=useState(0);
  const reveal=()=>{
   clearTimeout(timer.current);
   timer.current=setTimeout(()=>{
    if(Platform.OS==="web"){focused.current?.scrollIntoView?.({block:"nearest"});return}
    if(!focused.current)return;
    const target=findNodeHandle(focused.current);
-   if(target!=null)scroll.current?.scrollResponderScrollNativeHandleToKeyboard?.(target,100,true);
-  },100);
+   if(target!=null)scroll.current?.scrollResponderScrollNativeHandleToKeyboard?.(target,140,true);
+  },180);
  };
- useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",reveal);const showing=Platform.OS==="ios"?Keyboard.addListener("keyboardWillShow",reveal):null;return ()=>{shown.remove();showing?.remove();clearTimeout(timer.current)}},[]);
- return <FocusedField.Provider value={node=>{focused.current=node;reveal()}}><ScrollView ref={scroll} style={[{flex:1},style]} automaticallyAdjustKeyboardInsets={Platform.OS==="ios"} keyboardShouldPersistTaps="handled" {...props}>{children}</ScrollView></FocusedField.Provider>;
+ useEffect(()=>{
+  const onShow=event=>{setKeyboardHeight(Math.max(0,event?.endCoordinates?.height||0));reveal()};
+  const onHide=()=>setKeyboardHeight(0);
+  const shown=Keyboard.addListener("keyboardDidShow",onShow);
+  const showing=Platform.OS==="ios"?Keyboard.addListener("keyboardWillShow",onShow):null;
+  const hidden=Keyboard.addListener("keyboardDidHide",onHide);
+  const hiding=Platform.OS==="ios"?Keyboard.addListener("keyboardWillHide",onHide):null;
+  return ()=>{shown.remove();showing?.remove();hidden.remove();hiding?.remove();clearTimeout(timer.current)};
+ },[]);
+ // Make the page genuinely longer while typing. Native inset adjustments alone
+ // do not always provide enough scroll range for the last input above the keyboard.
+ const extraSpace=keyboardHeight>0?Math.max(180,keyboardHeight):0;
+ return <FocusedField.Provider value={node=>{focused.current=node;reveal()}}><ScrollView ref={scroll} style={[{flex:1},style]} automaticallyAdjustKeyboardInsets={Platform.OS==="ios"} keyboardShouldPersistTaps="handled" {...props} contentContainerStyle={[contentContainerStyle,{paddingBottom:extraSpace}]}>{children}</ScrollView></FocusedField.Provider>;
 }
 export function Field({label,hideLabel=false,...p}){
  const focus=useContext(FocusedField),inputRef=useRef(null),customRef=useRef(null);
