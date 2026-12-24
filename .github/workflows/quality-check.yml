@@ -46,3 +46,5 @@ jobs:
 # Verify unit selector in automated invoice flow.
 
 # Regression check: nested line-item and payment-plan editors.
+
+# Exercise line-item footer Done action in QA.
