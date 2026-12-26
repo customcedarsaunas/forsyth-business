@@ -6,7 +6,9 @@ export function nextDocumentNumber(state,type){
  return `${prefix}-${String(Math.max(0,...numbers)+1).padStart(4,"0")}`;
 }
 
+export function normalizeTaxRate(value){const n=Number(value);return Number.isFinite(n)&&n>=0?(n>1?n/100:n):0;}
 export function lineTax(line, settings){
+  settings={...settings,gstRate:normalizeTaxRate(settings.gstRate),pstRate:normalizeTaxRate(settings.pstRate)};
   const gross = Number(line.qty||0)*Number(line.unitPrice||0);
   const rates=(line.taxCode==="GST"||line.taxCode==="GST_PST"?settings.gstRate:0)+(line.taxCode==="PST"||line.taxCode==="GST_PST"?settings.pstRate:0);
   const base = settings.taxInclusive ? gross/(1+rates) : gross;
