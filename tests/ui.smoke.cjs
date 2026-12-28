@@ -26,7 +26,7 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByRole('button',{name:'Payment plan & terms'}).click();
   await page.getByText('50/50',{exact:true}).click();
   await page.getByRole('button',{name:'Done',exact:true}).click();
-  await page.getByRole('button',{name:'Preview document',exact:true}).click();
+  await page.getByRole('button',{name:'Preview page',exact:true}).click();
   await page.getByText('Back to editor',{exact:true}).waitFor();
   await page.getByText('Test Client',{exact:true}).waitFor();
   await page.getByText('$210.00',{exact:true}).first().waitFor();
