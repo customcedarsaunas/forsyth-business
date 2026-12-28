@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [release/testflight-draft-fixes-dec22]
-    paths: ['.github/workflows/quality-check.yml']
+    paths: ['App.js', 'src/**', 'tests/**', 'scripts/**', 'package*.json', '.github/workflows/quality-check.yml']
 jobs:
   automated-tests:
     runs-on: ubuntu-latest
