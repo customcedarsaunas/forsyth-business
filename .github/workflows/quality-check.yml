@@ -50,3 +50,5 @@ jobs:
 # Exercise line-item footer Done action in QA.
 
 # Re-run browser QA after delivery activity test correction.
+
+# Verify accumulated UI and tax regression changes.
