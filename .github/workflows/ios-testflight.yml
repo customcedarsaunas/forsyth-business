@@ -68,3 +68,5 @@ jobs:
 # Invoice-wide tax editor with exemptions retained.
 
 # Verify dashboard invoice issue-status correction.
+
+# Release trigger: conflict-safe in-place assistant draft editing; all unit and browser QA passed, 2027-01-01.
