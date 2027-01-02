@@ -5,6 +5,63 @@ const text=(value,label,max=20000)=>{if(typeof value!=='string'||value.length>ma
 const amount=(value,label)=>{if(typeof value!=='number'||!Number.isFinite(value)||value<0)throw Error(`Invalid ${label}.`);return value;};
 const norm=v=>String(v??'').trim();
 const email=v=>norm(v).toLowerCase();
+const editableText=v=>String(v??'');
+const editableTaxCodes=['GST','PST','GST_PST','EXEMPT'];
+const editableLine=i=>!i.expenseId&&!i.receiptUri&&!i.reimbursementMode&&editableTaxCodes.includes(i.taxCode);
+function eligibleDraft(doc){
+ return doc&&doc.status==='draft'&&['invoice','estimate'].includes(doc.type)&&!doc.archived&&!doc.delivery&&!doc.sentAt&&!doc.signedAt&&!doc.signature&&!doc.monthlyPayment&&!doc.editorDraft?.monthly&&!(doc.sendHistory||[]).length&&!(doc.payments||[]).length&&Array.isArray(doc.items)&&doc.items.every(editableLine)&&(!doc.draftIncomplete||doc.editorDraft&&Array.isArray(doc.editorDraft.items)&&doc.editorDraft.items.every(editableLine));
+}
+const lineProjection=i=>({id:editableText(i.id),description:editableText(i.description),notes:editableText(i.notes),qty:editableText(i.qty),unit:editableText(i.unit||'item'),unitPrice:editableText(i.unitPrice),internalCost:editableText(i.internalCost??0),taxCode:editableText(i.taxCode)});
+function draftRevision(doc,state){
+ const raw=doc.editorDraft;
+ return JSON.stringify({id:doc.id,number:doc.number,type:doc.type,brandId:doc.brandId,jobId:doc.jobId||'',customer:doc.billTo?.name||'',status:doc.status,title:editableText(doc.title),notes:editableText(doc.notes),items:doc.items.map(lineProjection),gstRate:doc.gstRate??state.settings.gstRate,pstRate:doc.pstRate??state.settings.pstRate,taxInclusive:!!doc.taxInclusive,draftIncomplete:!!doc.draftIncomplete,editor:raw?{title:editableText(raw.title),notes:editableText(raw.notes),items:(raw.items||[]).map(lineProjection)}:null});
+}
+// Publish only currently editable, unsent drafts and edit receipts, not the device backup.
+export function editableDraftIndex(state,userId,deviceId){
+ const owners=[state.assistantSyncUserId,state.cloudBackupUserId,state.expenseInboxUserId].filter(Boolean);
+ if(!userId||!deviceId||owners.some(owner=>owner!==userId))return null;
+ const documents=state.documents.filter(eligibleDraft).map(doc=>({id:doc.id,number:doc.number,type:doc.type,brandId:doc.brandId,customer:doc.billTo?.name||doc.editorDraft?.client||'',job:state.jobs.find(j=>j.id===doc.jobId)?.name||doc.editorDraft?.jobName||'',title:doc.title||'',notes:doc.notes||'',items:doc.items.map(lineProjection),gstRate:doc.gstRate??state.settings.gstRate,pstRate:doc.pstRate??state.settings.pstRate,taxInclusive:!!doc.taxInclusive,draftIncomplete:!!doc.draftIncomplete,revision:draftRevision(doc,state)}));
+ const receipts=(state.assistantDocumentEditReceipts||[]).filter(r=>r.userId===userId&&r.deviceId===deviceId).slice(-100);
+ return {version:1,documents,receipts};
+}
+function applyDocumentEdit(state,row,userId){
+ const edit=row.payload.edit;
+ if(!edit||typeof edit.documentId!=='string'||!edit.documentId||typeof edit.expectedRevision!=='string'||!edit.expectedRevision)throw Error('Edit requires a document ID and current revision.');
+ const index=state.documents.findIndex(d=>d.id===edit.documentId),old=state.documents[index];
+ if(!eligibleDraft(old))throw Error('The original editable draft is missing, issued, archived, or has linked accounting records. No document was changed.');
+ if(draftRevision(old,state)!==edit.expectedRevision)throw Error('This draft changed on your device. No document was changed.');
+ const p=edit.patch;
+ if(!p||typeof p!=='object'||Array.isArray(p)||!Object.keys(p).length||Object.keys(p).some(k=>!['title','notes','items'].includes(k)))throw Error('Only draft title, notes and line items can be edited remotely.');
+ const next={...old};
+ if(Object.prototype.hasOwnProperty.call(p,'title'))next.title=text(p.title,'title',500);
+ if(Object.prototype.hasOwnProperty.call(p,'notes'))next.notes=text(p.notes,'notes');
+ if(Object.prototype.hasOwnProperty.call(p,'items')){
+  if(!Array.isArray(p.items)||!p.items.length||p.items.length>200)throw Error('Invalid replacement line items.');
+  const ids=new Set();
+  next.items=p.items.map((item,i)=>{
+   if(!item||typeof item!=='object'||Array.isArray(item)||Object.keys(item).some(k=>!['id','description','notes','qty','unit','unitPrice','internalCost','taxCode'].includes(k)))throw Error('Invalid line item.');
+   const prior=item.id===undefined?null:old.items.find(x=>x.id===item.id);
+   if(item.id!==undefined&&!prior)throw Error('Unknown existing line ID.');
+   const id=prior?.id||`assistant-edit-${row.id}-${i}`;if(ids.has(id))throw Error('Duplicate line ID.');ids.add(id);
+   const description=text(item.description,'description');if(!description.trim())throw Error('Line description is required.');
+   const qty=amount(item.qty,'quantity');if(qty<=0)throw Error('Line quantity must be positive.');
+   const unitPrice=amount(item.unitPrice,'price'),internalCost=amount(item.internalCost??prior?.internalCost??0,'cost');
+   if(!editableTaxCodes.includes(item.taxCode))throw Error('Invalid line tax code.');
+   const line={...prior,id,description,notes:text(item.notes??prior?.notes??'','line notes'),qty,unit:text(item.unit||'item','unit',100),unitPrice,internalCost,taxCode:item.taxCode};
+   if(prior&&(Number(prior.unitPrice)!==unitPrice||Number(prior.internalCost??0)!==internalCost)){delete line.markupBase;delete line.markupPct;}
+   return line;
+  });
+ }
+ // Incomplete drafts reopen from editorDraft rather than the saved display document.
+ // Mirror only changed fields; keep all unrelated unfinished entries and attachments.
+ if(old.draftIncomplete&&old.editorDraft){
+  next.editorDraft={...old.editorDraft};
+  if(Object.prototype.hasOwnProperty.call(p,'title')){next.editorDraft.title=next.title;next.editorDraft.showTitle=!!next.title;}
+  if(Object.prototype.hasOwnProperty.call(p,'notes'))next.editorDraft.notes=next.notes;
+  if(Object.prototype.hasOwnProperty.call(p,'items'))next.editorDraft.items=next.items.map(i=>({...i,qty:String(i.qty),unitPrice:String(i.unitPrice),internalCost:String(i.internalCost??0)}));
+ }
+ state.documents[index]=next;
+}
 const receiptFor=(row,d,customer)=>{
  const r=row.payload?.delivery;
  if(!r)return null;
@@ -27,7 +84,7 @@ function applyReceipt(local,r){
  if(local.status==='draft')local.status='sent';
  local.delivery={provider:'gmail',messageId:r.messageId,number:r.number,recipient:r.recipient,sentAt:r.sentAt};local.sentAt=local.sentAt||r.sentAt;return true;
 }
-export function mergeAssistantDraftsResult(current,rows,userId,profiles=[]){
+export function mergeAssistantDraftsResult(current,rows,userId,profiles=[],deviceId=null){
  const owners=[current.assistantSyncUserId,current.cloudBackupUserId,current.expenseInboxUserId].filter(Boolean);
  if(!userId||owners.some(owner=>owner!==userId))return {state:current,added:0,errors:[{message:"Draft account differs from this device. Sign in with your original account."}]};
  const state=copy(current),applied=new Set(state.receivedAssistantDrafts||[]),errors=[];let added=0,changed=false;
@@ -43,6 +100,14 @@ export function mergeAssistantDraftsResult(current,rows,userId,profiles=[]){
   const key=`${userId}:${row.id}`;
   try{
    if(row.user_id!==userId||typeof row.id!=='string'||!row.id)throw Error('Draft belongs to a different account.');
+   if(row.payload?.operation==='edit_document'){
+    if(!deviceId||row.payload.edit?.deviceId!==deviceId)continue;
+    if(applied.has(key)||(current.assistantAppliedDraftIds||[]).includes(row.id))continue;
+    let status='applied',message='Existing draft updated.';
+    try{applyDocumentEdit(state,row,userId)}catch(error){status='rejected';message=String(error.message||error);errors.push({id:row.id,message});}
+    state.assistantDocumentEditReceipts=[...(state.assistantDocumentEditReceipts||[]),{userId,deviceId,requestId:row.id,documentId:typeof row.payload.edit?.documentId==='string'?row.payload.edit.documentId:'',status,message}].slice(-100);
+    state.assistantSyncUserId=userId;applied.add(key);changed=true;continue;
+   }
    const {customer,job,document:d}=row.payload||{};
    if(applied.has(key)||(current.assistantAppliedDraftIds||[]).includes(row.id)){
     if(!row.payload?.delivery)continue;

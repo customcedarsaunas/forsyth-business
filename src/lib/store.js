@@ -1,6 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {SEED} from "../data/seed";
 const KEY="forsyth-business-v2";
+const DEVICE_KEY="forsyth-assistant-edit-device-v1";
+let deviceIdPromise;
+// This ID belongs to this installation, not a portable backup, and is not an auth secret.
+export function assistantEditDeviceId(){
+ if(!deviceIdPromise)deviceIdPromise=(async()=>{let id=await AsyncStorage.getItem(DEVICE_KEY);if(!id){id=`device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;await AsyncStorage.setItem(DEVICE_KEY,id);}return id;})().catch(e=>{deviceIdPromise=null;throw e;});
+ return deviceIdPromise;
+}
 export async function loadState(){
   const raw=await AsyncStorage.getItem(KEY);
   if(!raw) return JSON.parse(JSON.stringify(SEED));

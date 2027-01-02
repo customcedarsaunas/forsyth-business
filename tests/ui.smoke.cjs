@@ -43,7 +43,7 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   const downloadPromise=page.waitForEvent('download',{timeout:20000});
   await page.getByRole('button',{name:'PDF / Share',exact:true}).click();
   const receipt=await downloadPromise;await receipt.saveAs('dist-web/test-invoice.pdf');
-  const pdf=fs.readFileSync('dist-web/test-invoice.pdf');assert.equal(pdf.subarray(0,8).toString(),'%PDF-1.4');assert.ok(pdf.length>10000);assert.equal(receipt.suggestedFilename(),'INV-0001.pdf');fs.unlinkSync('dist-web/test-invoice.pdf');
+  const pdf=fs.readFileSync('dist-web/test-invoice.pdf');assert.equal(pdf.subarray(0,8).toString(),'%PDF-1.4');assert.ok(pdf.length>10000);assert.equal(receipt.suggestedFilename(),'Invoice_INV_0001_Test_fence_J_Forsyth_Enterprises.pdf');fs.unlinkSync('dist-web/test-invoice.pdf');
   await page.getByLabel('Custom payment received ($)',{exact:true}).fill('9999');
   const dialogPromise=page.waitForEvent('dialog');const click=page.getByRole('button',{name:'Record payment',exact:true}).click();const dialog=await dialogPromise;assert.match(dialog.message(),/Check payment/);await dialog.accept();await click;
   await page.getByLabel('Custom payment received ($)',{exact:true}).fill('50');

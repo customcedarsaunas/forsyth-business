@@ -67,7 +67,7 @@ export default function App(){
   const brand=state.brands.find(b=>b.id===state.activeBrandId)||state.brands[0];
   return <SafeAreaView style={styles.safe} {...swipe.panHandlers}>
     <StatusBar barStyle="dark-content"/>
-    <DraftSync state={state} setState={setState} visible={!chooseCompany&&tab==="More"}/>
+    <DraftSync state={state} setState={setState} paused={!!modal} visible={!chooseCompany&&tab==="More"}/>
     {chooseCompany?<View style={styles.startPage}>
       <Text style={styles.startTitle}>Forsyth Business</Text>
       <Small style={{marginBottom:24}}>Choose your business</Small>
