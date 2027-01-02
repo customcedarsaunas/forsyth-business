@@ -35,3 +35,11 @@ Status legend: VERIFIED = automated test and/or device evidence; IMPLEMENTED UNV
 - Never claim TestFlight reflects current code without a successful build and installed-build check.
 - Expo free iOS quota blocked builds until Jan 1, 2027 unless billing changes.
 - Do not use test data as live customer records; do not send client documents without approval.
+
+## UI refinement — January 1 screenshot comparison
+- Reduce oversized bold typography, row heights, card padding and corner radii across screens; retain accessible touch targets.
+- Use regular-weight line item names and amounts; reserve bold for totals and section headings. Allow descriptions to wrap rather than truncate prematurely.
+- Integrate compact Edit/Preview/History tabs into the header; keep swipe navigation.
+- Consolidate subtotal, taxes, total, paid and balance into compact rows; show applicable tax rates and hide irrelevant zero-tax rows where appropriate.
+- Reduce fixed footer footprint; retain green Save and persistent Send, with Delete accessible through a confirmed overflow action.
+- Consolidate payment management and reduce redundant explanatory labels. Apply consistent density across the app, using Invoice Simple screenshots as a visual reference rather than copying branding.
