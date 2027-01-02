@@ -60,7 +60,7 @@ const fs=require('fs'),http=require('http'),path=require('path'),assert=require(
   await page.getByRole('button',{name:'Search documents',exact:true}).click();
   await page.getByLabel('Search',{exact:true}).fill('unmatched');
   await page.getByText('No matching documents',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Search documents',exact:true}).click();
+  await page.getByRole('button',{name:'Close search',exact:true}).click();
   await page.getByRole('button',{name:/Invoice INV-0001 Test Client/}).waitFor();
   await page.getByRole('tab',{name:'Bookkeeping',exact:true}).click();
   await page.getByRole('button',{name:/^Payments/}).click();
