@@ -24,7 +24,9 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run actual browser interaction smoke tests
-        run: npm run test:ui
+        run: |
+          npm run test:ui
+          node tests/drafts.ui.cjs
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
